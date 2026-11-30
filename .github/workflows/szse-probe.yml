@@ -1,0 +1,55 @@
+# 临时探测：从 GitHub 的服务器测试深交所接口的各种访问方式，以及备选数据源的连通性。只在手动触发时运行。
+name: szse-probe
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 探测
+        run: |
+          node <<'JS'
+          const http = require('node:http');
+          const https = require('node:https');
+          const dns = require('node:dns').promises;
+          const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
+          const QS = 'SHOWTYPE=JSON&CATALOGID=scsj_fund_jjgm&jjlb=ETF&txtDm=159915&txtStart=2026-11-27&txtEnd=2026-11-30&PAGENO=1&random=0.1';
+          function probe(url, { headers = {}, family = 0, timeout = 8000 } = {}) {
+            return new Promise((resolve) => {
+              const mod = url.startsWith('https:') ? https : http;
+              const u = new URL(url);
+              const req = mod.get(url, { headers: { 'User-Agent': UA, ...headers }, family, timeout }, (res) => {
+                const chunks = [];
+                res.on('data', (c) => chunks.push(c));
+                res.on('end', () => resolve(`HTTP ${res.statusCode} | ${Buffer.concat(chunks).length} bytes | ${Buffer.concat(chunks).toString('utf8').replace(/\s+/g, ' ').slice(0, 110)}`));
+              });
+              req.on('timeout', () => { req.destroy(new Error('timeout')); });
+              req.on('error', (e) => resolve(`ERR ${e.code || ''} ${e.message} ${e.errors ? e.errors.map((x) => x.code + '@' + x.address).join(',') : ''}`));
+            });
+          }
+          (async () => {
+            for (const host of ['www.szse.cn', 'fund.szse.cn', 'query.sse.com.cn', 'quotes.sina.cn', 'stock.xueqiu.com', 'www.jisilu.cn']) {
+              try { const a = await dns.resolve4(host); const aaaa = await dns.resolve6(host).catch(() => []); console.log(`DNS ${host}: A=${a.join(',')} AAAA=${aaaa.join(',') || '-'}`); } catch (e) { console.log(`DNS ${host}: ERR ${e.code}`); }
+            }
+            const ref = 'https://www.szse.cn/market/fund/volume/etf/index.html';
+            const tests = [
+              ['深交所 https 默认', `https://www.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: ref } }],
+              ['深交所 https 强制IPv4', `https://www.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: ref }, family: 4 }],
+              ['深交所 http 80', `http://www.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: ref } }],
+              ['fund.szse.cn https', `https://fund.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' } }],
+              ['fund.szse.cn http', `http://fund.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' } }],
+              ['上交所 http（对照）', 'http://query.sse.com.cn/commonQuery.do?isPagination=false&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=2026-11-30&SEC_CODE=&FUND_TYPE=', { headers: { Referer: 'http://www.sse.com.cn/' } }],
+              ['新浪日线（对照）', 'https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_=/CN_MarketDataService.getKLineData?symbol=sz159915&scale=240&ma=no&datalen=2', { headers: { Referer: 'https://finance.sina.com.cn/' } }],
+              ['腾讯实时（对照）', 'https://qt.gtimg.cn/q=sz159915', { headers: { Referer: 'https://gu.qq.com/' } }],
+              ['雪球行情', 'https://stock.xueqiu.com/v5/stock/quote.json?symbol=SZ159915&extend=detail', { headers: { Referer: 'https://xueqiu.com/', Cookie: 'xq_a_token=a' } }],
+              ['集思录 ETF', 'https://www.jisilu.cn/data/etf/', { headers: { Referer: 'https://www.jisilu.cn/data/etf/' } }],
+              ['东财日线（对照）', 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=0.159915&fields1=f1&fields2=f51,f53&klt=101&fqt=0&beg=20261120&end=20261130', { headers: { Referer: 'https://quote.eastmoney.com/' } }],
+            ];
+            for (const [name, url, opts] of tests) console.log(`${name.padEnd(22)} ${(await probe(url, opts)).slice(0, 200)}`);
+          })();
+          JS
