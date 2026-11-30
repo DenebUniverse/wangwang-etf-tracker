@@ -33,23 +33,17 @@ jobs:
             });
           }
           (async () => {
-            for (const host of ['www.szse.cn', 'fund.szse.cn', 'query.sse.com.cn', 'quotes.sina.cn', 'stock.xueqiu.com', 'www.jisilu.cn']) {
-              try { const a = await dns.resolve4(host); const aaaa = await dns.resolve6(host).catch(() => []); console.log(`DNS ${host}: A=${a.join(',')} AAAA=${aaaa.join(',') || '-'}`); } catch (e) { console.log(`DNS ${host}: ERR ${e.code}`); }
+            const u = `https://fund.szse.cn/api/report/ShowReport/data?${QS}`;
+            const r = await probe(u, { headers: { Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' }, timeout: 12000 });
+            console.log('fund.szse.cn https 全文:', r.slice(0, 80));
+            const text = await new Promise((resolve) => {
+              https.get(u, { headers: { 'User-Agent': UA, Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' }, timeout: 12000 }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve(Buffer.concat(c).toString('utf8'))); }).on('error', (e) => resolve('ERR ' + e.message));
+            });
+            try { const j = JSON.parse(text)[0]; console.log('记录数', j.metadata.recordcount, '页数', j.metadata.pagecount, '| 日期:', j.data.map((x) => x.size_date + '=' + x.current_size).join(' , ')); } catch (e) { console.log('解析失败', text.slice(0, 300)); }
+            for (const code of ['159919']) {
+              const u2 = `https://fund.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=scsj_fund_jjgm&jjlb=ETF&txtDm=${code}&txtStart=2026-11-27&txtEnd=2026-11-30&PAGENO=1&random=0.5`;
+              const t2 = await new Promise((resolve) => { https.get(u2, { headers: { 'User-Agent': UA, Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' }, timeout: 12000 }, (res) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => resolve(Buffer.concat(c).toString('utf8'))); }).on('error', (e) => resolve('ERR ' + e.message)); });
+              try { const j = JSON.parse(t2)[0]; console.log(code, '记录数', j.metadata.recordcount, '| 日期:', j.data.map((x) => x.size_date + '=' + x.current_size).join(' , ')); } catch (e) { console.log(code, '解析失败', t2.slice(0, 300)); }
             }
-            const ref = 'https://www.szse.cn/market/fund/volume/etf/index.html';
-            const tests = [
-              ['深交所 https 默认', `https://www.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: ref } }],
-              ['深交所 https 强制IPv4', `https://www.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: ref }, family: 4 }],
-              ['深交所 http 80', `http://www.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: ref } }],
-              ['fund.szse.cn https', `https://fund.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' } }],
-              ['fund.szse.cn http', `http://fund.szse.cn/api/report/ShowReport/data?${QS}`, { headers: { Referer: 'https://fund.szse.cn/marketdata/fundslist/index.html' } }],
-              ['上交所 http（对照）', 'http://query.sse.com.cn/commonQuery.do?isPagination=false&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=2026-11-30&SEC_CODE=&FUND_TYPE=', { headers: { Referer: 'http://www.sse.com.cn/' } }],
-              ['新浪日线（对照）', 'https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_=/CN_MarketDataService.getKLineData?symbol=sz159915&scale=240&ma=no&datalen=2', { headers: { Referer: 'https://finance.sina.com.cn/' } }],
-              ['腾讯实时（对照）', 'https://qt.gtimg.cn/q=sz159915', { headers: { Referer: 'https://gu.qq.com/' } }],
-              ['雪球行情', 'https://stock.xueqiu.com/v5/stock/quote.json?symbol=SZ159915&extend=detail', { headers: { Referer: 'https://xueqiu.com/', Cookie: 'xq_a_token=a' } }],
-              ['集思录 ETF', 'https://www.jisilu.cn/data/etf/', { headers: { Referer: 'https://www.jisilu.cn/data/etf/' } }],
-              ['东财日线（对照）', 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=0.159915&fields1=f1&fields2=f51,f53&klt=101&fqt=0&beg=20261120&end=20261130', { headers: { Referer: 'https://quote.eastmoney.com/' } }],
-            ];
-            for (const [name, url, opts] of tests) console.log(`${name.padEnd(22)} ${(await probe(url, opts)).slice(0, 200)}`);
           })();
           JS
