@@ -42,7 +42,7 @@ wangwang-etf-tracker/
 │   └── official.cjs            # 读取 official/ 里的官方数据
 ├── public/index.html           # 网页：总览 / 份额 / 成本线 / 口径
 ├── dist/                       # 小程序读的静态数据（dataset.json、meta.json），由 publish.mjs 生成
-├── .github/workflows/sync.yml  # GitHub Actions：交易日盘中每小时、收盘后两次运行 publish.mjs；份额日期变了才提交；可选发布到 EdgeOne Pages
+├── .github/workflows/sync.yml  # GitHub Actions：交易日盘中每小时、收盘后每小时（到 22:30）运行 publish.mjs；份额日期变了才提交；可选发布到 EdgeOne Pages
 ├── edgeone.json                # EdgeOne Pages 配置（输出目录、JSON 缓存规则）
 ├── miniprogram/                # 微信小程序版（原生页面），说明见 miniprogram/README.md
 ├── official/                   # 官方数据：人工核对过的输入，不是缓存

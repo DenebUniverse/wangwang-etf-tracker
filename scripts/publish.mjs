@@ -1,6 +1,6 @@
 // 生成小程序用的静态数据：同步 → 算数据集 → 写 dist/dataset.json 和 dist/meta.json。
 //
-// 在 GitHub Actions 里由 .github/workflows/sync.yml 运行（交易日盘中每小时一次、收盘后两次），结果部署到托管；
+// 在 GitHub Actions 里由 .github/workflows/sync.yml 运行（交易日盘中每小时一次、收盘后每小时一次直到 22:30），结果部署到托管；
 // 份额日期变化时才提交回仓库；
 // 小程序用 wx.request 直接读这两个文件。它和本机服务、网页版用的是同一套 lib/，数字一致。
 //
