@@ -32,13 +32,13 @@ GitHub Actions  (.github/workflows/sync.yml)
 |---|---|---|---|
 | **EdgeOne Pages + 自有备案域名**（推荐） | 可用 | 可用，能配成合法域名 | 见下面“用 EdgeOne Pages 托管” |
 | EdgeOne Pages + 未备案域名 | 可用，需打开“开发调试” | 不可用 | 只能选“全球可用区（不含中国大陆）”，国内访问没有保障 |
-| GitHub raw 地址 | 可用，需打开“开发调试”，但国内访问不稳定 | 不可用 | 只适合临时测试 |
+| jsDelivr 镜像（现在的默认地址） | 可用，需打开“开发调试” | 不可用 | 公开仓库的公共 CDN，不用任何配置；国内实测 555 KB 约 2 秒。只有每天晚上提交的那一版，没有盘中的价格更新 |
 
 和网页版、本机服务用的是同一套 `lib/` 代码，所以数字一致。
 
 ## 先说清楚三个限制
 
-**1. 域名。** 小程序正式版只能请求已备案的 HTTPS 域名，配在后台的“request 合法域名”里。GitHub 的域名（`raw.githubusercontent.com`、`*.github.io`）没有备案，配不进去。体验版打开“开发调试”后可以请求任意域名，所以用 GitHub 地址也能做内部测试；要发正式版就用 EdgeOne Pages 加一个已备案的域名。
+**1. 域名。** 小程序正式版只能请求已备案的 HTTPS 域名，配在后台的“request 合法域名”里。GitHub 和 jsDelivr 的域名（`raw.githubusercontent.com`、`*.github.io`、`cdn.jsdelivr.net`）没有备案，配不进去。体验版打开“开发调试”后可以请求任意域名，所以现在默认用 jsDelivr 镜像做内部测试；要发正式版就用 EdgeOne Pages 加一个已备案的域名。
 
 **2. EdgeOne Pages 的默认域名在中国大陆不能直接访问。** 官方文档写明：大陆网络要用一个有效期 3 小时的预览链接，过期返回 401；只有中国大陆以外的网络能直接访问默认域名。所以用 EdgeOne 托管必须绑定自己的域名。绑定域名时：选“中国大陆可用区”或“全球可用区”要求域名已备案；选“全球可用区（不含中国大陆）”不要求备案，但国内访问没有保障。
 
@@ -63,7 +63,7 @@ wangwang-etf-tracker/
 └── miniprogram/                 小程序项目（用开发者工具打开的就是这个目录）
     ├── project.config.json      AppID 已填（wx5528ba673d74da96）
     └── miniprogram/
-        ├── config.js            dataUrl 要填
+        ├── config.js            数据地址：现在是 jsDelivr 镜像，EdgeOne 绑好域名后要改
         ├── app.js / app.json / app.wxss
         ├── pages/index/         首页：总览 / 份额 / 成本线 / 口径
         └── utils/               数字格式化、画图（从网页版移植）
@@ -87,7 +87,7 @@ EdgeOne Pages（腾讯云，现在叫 EdgeOne Makers）是静态托管，国内�
    ```
    项目不存在会自动创建。想换项目名，在仓库的 Variables 里加 `EDGEONE_PROJECT`。
 4. 在 EdgeOne 控制台给这个项目绑定域名（加一条 CNAME，申请免费证书或托管证书）。域名要已备案。
-5. 把 `miniprogram/miniprogram/config.js` 里的 `dataUrl` 改成这个域名。
+5. 把 `miniprogram/miniprogram/config.js` 里的 `dataUrl` 从 jsDelivr 镜像改成这个域名。
 6. 要发正式版：小程序后台 → 开发管理 → 开发设置 → 服务器域名 → request 合法域名，加上这个域名。
 
 **两种做法选一个就行**
@@ -131,5 +131,7 @@ git add official && git commit -m "official: 2026 年报" && git push
 | EdgeOne 绑定域名、备案、配置合法域名 | **没验证**：规则来自官方文档 |
 | GitHub 的服务器能否访问交易所和行情接口 | 都能通。一开始随机失败，原因是连接超时太短（默认 250 毫秒，而握手要 200~260 毫秒），已放宽到 3 秒；用 `diagnose` 工作流在 GitHub 上测过 |
 | “保持定时任务启用”那一步 | 通过：每次运行都调用了 GitHub 的“启用工作流”接口，没有报错 |
+| jsDelivr 镜像（过渡的数据地址） | 本机实测：`meta.json` 和 `dataset.json`（555 KB）约 2 秒下完，内容和仓库一致；缓存刷新接口可用。GitHub 的 raw 地址下载数据集 40 秒超时，所以没有用它。**手机上能不能访问没验证** |
+| 数据提交后刷新 jsDelivr 缓存那一步 | **没验证**：要等第一次数据提交（当晚） |
 | 页面显示效果 | **没验证**：没有在开发者工具里编译过 |
 | EdgeOne 域名在手机上能否访问 | **没验证**：取决于绑定的域名和可用区 |

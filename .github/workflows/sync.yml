@@ -78,6 +78,11 @@ jobs:
           fi
           git commit -m "data: ${asof}"
           git push
+          # 配好托管之前，小程序读的是 jsDelivr 上这个公开仓库的镜像（分支文件的缓存最长 12 小时），提交后主动刷新
+          for f in meta.json dataset.json; do
+            curl -fsS -m 20 "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/dist/$f" > /dev/null \
+              || echo "jsDelivr 的缓存没刷新成（$f），不影响数据，最多晚 12 小时"
+          done
 
       - name: 发布到 EdgeOne Pages（配置了 EDGEONE_API_TOKEN 才执行）
         if: env.EDGEONE_API_TOKEN != ''
