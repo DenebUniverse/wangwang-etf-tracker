@@ -9,7 +9,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 
 const require = createRequire(import.meta.url);
-const { fetchSseDay, fetchSzseRange, szseEntryName } = require('../lib/sources.cjs');
+const { UA, fetchSseDay, fetchSzseRange, requestText, szseEntryName } = require('../lib/sources.cjs');
 const { errText } = require('../lib/sync.cjs');
 
 // 一次 TCP 连接：成功返回耗时，失败返回错误码。opts 原样传给 net.connect
@@ -55,3 +55,18 @@ const timed = async (name, fn) => {
 console.log(`\n实际取数（${today}）：`);
 await timed(`上交所`, async () => count(await fetchSseDay(today)));
 for (const code of ['159915', '159919']) await timed(`深交所 ${code}`, async () => `${count(await fetchSzseRange(code, today, today))}${szseEntryName() ? `，走 ${szseEntryName()}` : ''}`);
+
+// 深交所三个入口各自请求 3 次（同步时从上次走通的入口开始试，失败换下一个；这里不经过重试，看每个入口本身的样子）
+const SZSE_ENTRIES = [
+  ['https://www.szse.cn', 'https://www.szse.cn/market/fund/volume/etf/index.html'],
+  ['http://www.szse.cn', 'https://www.szse.cn/market/fund/volume/etf/index.html'],
+  ['https://fund.szse.cn', 'https://fund.szse.cn/marketdata/fundslist/index.html'],
+];
+const get = async (url, referer) => {
+  const t = Date.now();
+  try { return `${(await requestText(url, { Referer: referer, 'User-Agent': UA }, 10000)).length} 字节 ${Date.now() - t}ms`; }
+  catch (err) { return `失败 ${errText(err)} ${Date.now() - t}ms`; }
+};
+console.log('\n深交所三个入口各请求 3 次：');
+const qs = `SHOWTYPE=JSON&CATALOGID=scsj_fund_jjgm&jjlb=ETF&txtDm=159915&txtStart=${today}&txtEnd=${today}&PAGENO=1`;
+for (const [base, referer] of SZSE_ENTRIES) console.log(`  ${base.padEnd(22)} ${await seq(3, () => get(`${base}/api/report/ShowReport/data?${qs}`, referer))}`);
