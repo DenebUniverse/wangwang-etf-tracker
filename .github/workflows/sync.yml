@@ -92,3 +92,37 @@ jobs:
       - name: 发布到 EdgeOne Pages（配置了 EDGEONE_API_TOKEN 才执行）
         if: env.EDGEONE_API_TOKEN != ''
         run: npx -y edgeone makers deploy ./dist -n "$EDGEONE_PROJECT" -t "$EDGEONE_API_TOKEN" --json
+
+      # 把这次生成的 dist/ 交给下面的 pages 任务（两个任务跑在不同的机器上）。只保留 1 天，不堆积
+      - name: 保存 dist/
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
+
+  # 每次运行都把 dist/ 发布到 GitHub Pages（https://<用户名>.github.io/<仓库名>/）：小程序在配好托管之前的
+  # 另一条数据线路，和 jsDelivr 镜像不同，盘中的价格也跟着更新。不进仓库，不占仓库体积。
+  # 启用方式（只需一次）：gh api -X POST repos/<仓库>/pages -f build_type=workflow
+  pages:
+    needs: sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - uses: actions/deploy-pages@v4
