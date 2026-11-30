@@ -23,7 +23,7 @@ let meta = { asOf: dataset.asOf, syncedAt: 1, etfs: dataset.etfs.length, days: d
 
 // ---------- 假的运行环境 ----------
 const storage = {};
-const calls = { setData: 0, request: [], failNext: false };
+const calls = { setData: 0, request: [], metaHosts: [], failNext: false };
 // 画布上下文的替身：measureText / createLinearGradient 要返回对象，其余方法都是空操作
 const ctx = new Proxy({}, {
   get: (t, k) => (k === 'measureText' ? () => ({ width: 30 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}),
@@ -33,8 +33,11 @@ globalThis.wx = {
   // wx.request 的替身：按文件名返回 dist/ 里的内容；failNext 用来模拟一次网络失败
   request({ url, success, fail }) {
     calls.request.push(url.split('/').pop());
-    if (calls.failAlways || calls.failNext) { calls.failNext = false; return fail({ errMsg: calls.failAlways || 'request:fail mock' }); }
     const name = url.split('/').pop();
+    if (name === 'meta.json') calls.metaHosts.push(url.split('/')[2]); // 探测过哪个数据地址
+    // failHost 用来模拟某个 CDN 节点整个连不上
+    if (calls.failHost && url.includes(calls.failHost)) return fail({ errMsg: 'request:fail mock host down' });
+    if (calls.failAlways || calls.failNext) { calls.failNext = false; return fail({ errMsg: calls.failAlways || 'request:fail mock' }); }
     success({ statusCode: 200, data: name === 'meta.json' ? meta : dataset });
   },
   getStorageSync: (k) => storage[k],
@@ -148,6 +151,21 @@ check(page.data.error && page.data.error.includes('开发调试'), `域名被拦
 calls.failAlways = null;
 await page.load();
 check(!page.data.error, `恢复后应能重新加载：${page.data.error}`);
+// 某个数据地址整个连不上时应自动换下一个，并记住走通的那个，下次先试它
+const cfg = require(path.join(MP, 'config.js'));
+const hostOf = (u) => u.split('/')[2];
+storage.dataUrlOk = cfg.dataUrls[0]; // 从“记着第一个地址”开始
+const firstProbe = calls.metaHosts.length;
+calls.failHost = hostOf(cfg.dataUrls[0]);
+meta = { ...meta, syncedAt: 3 };
+await page.load();
+check(!page.data.error, `第一个地址连不上时应换下一个：${page.data.error}`);
+check(calls.metaHosts.slice(firstProbe).join(',') === cfg.dataUrls.slice(0, 2).map(hostOf).join(','), `探测顺序不对：${calls.metaHosts.slice(firstProbe).join(',')}`);
+check(calls.request.filter((u) => u === 'dataset.json').length === 4, '换到可用的地址后应下载数据集');
+check(storage.dataUrlOk === cfg.dataUrls[1], `应记住走通的地址：${storage.dataUrlOk}`);
+calls.failHost = '';
+await page.load();
+check(calls.metaHosts.slice(firstProbe + 2).join(',') === hostOf(cfg.dataUrls[1]), `下次应先试记住的地址：${calls.metaHosts.slice(firstProbe + 2).join(',')}`);
 
 // ---------- 5. 检查视图模型 ----------
 for (const key of ['hero', 'off', 'pnl', 'tot', 'ov', 'sh', 'cost', 'method']) scan(page.data[key], key);

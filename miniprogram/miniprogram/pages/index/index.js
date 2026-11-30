@@ -11,6 +11,7 @@ const RANGES = { '5d': '5天', '1m': '1月', '3m': '3月', '6m': '6月', '1y': '
 const WINDOWS = { d1: ['今日', 1], d5: ['5日', 5], d20: ['20日', 20], ytd: ['今年', 'ytd'] };
 const KIND = { anchor: '官方锚点', signal: '信号日', calibration: '校准' };
 const CACHE_KEY = 'datasetCache';
+const DATA_URL_KEY = 'dataUrlOk'; // 上次走通的数据地址，下次先试它
 const TABS = [['overview', '总览'], ['shares', '份额'], ['cost', '成本线'], ['method', '口径']];
 
 // 数据集不放进 data（有几百 KB），放在页面实例上
@@ -408,9 +409,39 @@ function formatTime(ms) {
 
 // 读静态数据。先取很小的 meta.json 看数据日期，和本机缓存一致就不下载；
 // 不一致（或下拉刷新）再取 dataset.json（几百 KB）。失败自动重试一次。
+//
+// 数据地址有多个候选（config.js），按顺序探 meta.json，哪个先应答就用哪个：
+// 它们是同一份文件的几个 CDN 节点，国内对各条线路的干扰时通时断（2026-11-30 实测：17:55 cdn 节点通，
+// 21:17 被重置，gcore 节点 2 秒下完，fastly 节点太慢），写死一个就会时好时坏。
+async function fetchMeta() {
+  let preferred = '';
+  try {
+    preferred = wx.getStorageSync(DATA_URL_KEY) || '';
+  } catch (err) {
+    // 读不到本机存储就按默认顺序试
+  }
+  const bases = [...config.dataUrls].sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0));
+  let lastErr;
+  for (const base of bases) {
+    try {
+      const meta = await requestJson(`${base}/meta.json`, 0, 8000);
+      if (meta && meta.asOf) {
+        try {
+          wx.setStorageSync(DATA_URL_KEY, base);
+        } catch (err) {
+          // 存不下就算了，下次按默认顺序试
+        }
+        return { meta, base };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('数据地址没有返回有效内容，检查 miniprogram/config.js 的 dataUrls');
+}
+
 async function fetchDataset(force) {
-  const meta = await requestJson(`${config.dataUrl}/meta.json`);
-  if (!meta || !meta.asOf) throw new Error('数据地址没有返回有效内容，检查 miniprogram/config.js 的 dataUrl');
+  const { meta, base } = await fetchMeta();
   const cacheKey = `${meta.asOf}|${meta.syncedAt}`;
   let text = null;
   if (!force) {
@@ -422,7 +453,7 @@ async function fetchDataset(force) {
     }
   }
   if (!text) {
-    const dataset = await requestJson(`${config.dataUrl}/dataset.json`);
+    const dataset = await requestJson(`${base}/dataset.json`);
     if (!dataset || !dataset.dates || !dataset.dates.length) throw new Error('数据集下载失败');
     text = JSON.stringify(dataset);
     try {
@@ -434,10 +465,10 @@ async function fetchDataset(force) {
   return { dataset: JSON.parse(text), syncedAt: meta.syncedAt };
 }
 
-function requestJson(url, retries = 1) {
+function requestJson(url, retries = 1, timeout = 20000) {
   return new Promise((resolve, reject) => {
     const attempt = (left) => wx.request({
-      url, method: 'GET', timeout: 20000, dataType: 'json',
+      url, method: 'GET', timeout, dataType: 'json',
       success: (res) => (res.statusCode === 200 ? resolve(res.data) : reject(new Error(`HTTP ${res.statusCode}`))),
       fail: (err) => {
         if (left > 0) attempt(left - 1);
