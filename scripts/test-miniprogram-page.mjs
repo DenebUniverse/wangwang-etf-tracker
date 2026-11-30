@@ -19,27 +19,40 @@ const { loadOfficial } = require(path.join(ROOT, 'lib', 'official.cjs'));
 // GitHub Actions 会发布到 dist/ 的数据集：和 /api/data 相同，只是数字取了 4 位小数
 const read = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
 const dataset = compactDataset(buildDataset({ shares: read('shares.json'), kline: read('kline.json'), official: loadOfficial() }));
-let meta = { asOf: dataset.asOf, syncedAt: 1, etfs: dataset.etfs.length, days: dataset.dates.length };
+// syncedAt 用 ISO 字符串：GitHub Actions 写进 meta.json 的就是这种（2026-11-30 真机上状态行显示成 NaN:NaN，就是漏了这种形式）
+let meta = { asOf: dataset.asOf, syncedAt: '2026-11-30T13:26:54.181Z', etfs: dataset.etfs.length, days: dataset.dates.length };
 
 // ---------- 假的运行环境 ----------
 const storage = {};
-const calls = { setData: 0, request: [], metaHosts: [], failNext: false };
+const calls = { setData: 0, request: [], metaHosts: [], toasts: [], downloads: 0, aborted: 0, failNext: false };
 // 画布上下文的替身：measureText / createLinearGradient 要返回对象，其余方法都是空操作
 const ctx = new Proxy({}, {
   get: (t, k) => (k === 'measureText' ? () => ({ width: 30 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}),
 });
 const fakeCanvas = () => ({ width: 0, height: 0, getContext: () => ctx });
 globalThis.wx = {
-  // wx.request 的替身：按文件名返回 dist/ 里的内容；failNext 用来模拟一次网络失败
+  // wx.request 的替身：按文件名返回 dist/ 里的内容。可以模拟几种情况：
+  //   failNext          下一次请求失败一次            failHost         某个地址整个连不上
+  //   failDatasetHost   某个地址小文件通、大文件下不完   failAlways      所有请求都失败
+  //   delayHost        某个地址应答慢：{ host, ms }
   request({ url, success, fail }) {
-    calls.request.push(url.split('/').pop());
     const name = url.split('/').pop();
-    if (name === 'meta.json') calls.metaHosts.push(url.split('/')[2]); // 探测过哪个数据地址
-    // failHost 用来模拟某个 CDN 节点整个连不上
-    if (calls.failHost && url.includes(calls.failHost)) return fail({ errMsg: 'request:fail mock host down' });
-    if (calls.failAlways || calls.failNext) { calls.failNext = false; return fail({ errMsg: calls.failAlways || 'request:fail mock' }); }
-    success({ statusCode: 200, data: name === 'meta.json' ? meta : dataset });
+    calls.request.push(name);
+    if (name === 'meta.json') calls.metaHosts.push(url.split('/')[2]); // 请求过哪个数据地址
+    const task = { aborted: false, abort() { this.aborted = true; calls.aborted++; } };
+    const respond = () => {
+      if (task.aborted) return; // 被取消的请求不再应答
+      if (calls.failHost && url.includes(calls.failHost)) return fail({ errMsg: 'request:fail mock host down' });
+      if (calls.failDatasetHost && name === 'dataset.json' && url.includes(calls.failDatasetHost)) return fail({ errMsg: 'request:fail timeout' });
+      if (calls.failAlways || calls.failNext) { calls.failNext = false; return fail({ errMsg: calls.failAlways || 'request:fail mock' }); }
+      if (name === 'dataset.json') calls.downloads++; // 只统计成功下完的
+      success({ statusCode: 200, data: name === 'meta.json' ? meta : dataset });
+    };
+    const delay = calls.delayHost && url.includes(calls.delayHost.host) ? calls.delayHost.ms : 0;
+    setTimeout(respond, delay); // 应答一律异步，和真机一样
+    return task;
   },
+  showToast: (o) => calls.toasts.push(o.title),
   getStorageSync: (k) => storage[k],
   setStorageSync: (k, v) => { storage[k] = v; },
   getSystemInfoSync: () => ({ pixelRatio: 2 }),
@@ -60,21 +73,35 @@ globalThis.wx = {
 };
 let def = null;
 globalThis.Page = (d) => { def = d; };
-require(path.join(MP, 'pages', 'index', 'index.js')); // 加载页面文件时会调用 Page(定义)
+const PAGE_FILE = path.join(MP, 'pages', 'index', 'index.js');
+require(PAGE_FILE); // 加载页面文件时会调用 Page(定义)
 
-const page = Object.assign({}, def, {
-  data: JSON.parse(JSON.stringify(def.data)),
-  setData(patch, cb) {
+// 页面实例的替身：setData 按“a.b”这样的路径写回 data
+const makePage = (definition) => {
+  const p = Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data)) });
+  p.setData = function (patch, cb) {
     calls.setData++;
     for (const [key, value] of Object.entries(patch)) {
       const parts = key.split('.');
       let obj = this.data;
-      for (const p of parts.slice(0, -1)) obj = obj[p] || (obj[p] = {});
+      for (const part of parts.slice(0, -1)) obj = obj[part] || (obj[part] = {});
       obj[parts.at(-1)] = value;
     }
     if (cb) cb();
-  },
-});
+  };
+  return p;
+};
+const page = makePage(def);
+// 模拟重新启动小程序：重新加载页面模块（页面里的模块级状态清零），返回一个已经加载完的新页面实例
+const relaunch = async () => {
+  delete require.cache[require.resolve(PAGE_FILE)];
+  require(PAGE_FILE);
+  const p = makePage(def);
+  p.onLoad();
+  for (let i = 0; i < 100 && p.data.loading; i++) await tick();
+  await tick(); // 有缓存时页面会先摆出缓存、再在后台刷新，等刷新结束
+  return p;
+};
 
 process.on('unhandledRejection', (err) => problems.push(`未处理的异常：${err.message}`));
 const origError = console.error;
@@ -106,7 +133,8 @@ check(page.data.ov.scopes.length === 11 && page.data.ov.layers.length === 3, '�
 check(page.data.sh.list.length === 10 && page.data.sh.bars.length === 9, '份额页列表数量不对');
 check(page.data.cost.kv.length === 6 && page.data.cost.codes.length === 9, '成本线页数量不对');
 check(page.data.method.universe.rows.length === 9, '口径页标的池行数不对');
-check(calls.request.filter((u) => u === 'dataset.json').length === 1, '首次打开应下载一次数据集');
+check(calls.downloads === 1, '首次打开应下载一次数据集');
+check(/^截至 \d{2}-\d{2} · \d{2}:\d{2}$/.test(page.data.statusText), `状态行应显示数据日期和时刻：${page.data.statusText}`);
 
 // ---------- 2. 把所有控件点一遍 ----------
 for (const r of ['5d', '1m', '3m', '6m', '1y', 'all']) tap('onOvRange', r);
@@ -129,46 +157,86 @@ page.onTouch({ type: 'touchstart', currentTarget: { dataset: { chart: 'cost' } }
 page.onTouch({ type: 'touchmove', currentTarget: { dataset: { chart: 'sh' } }, touches: [{ clientX: 250, clientY: 100 }] });
 page.onTouch({ type: 'touchend', currentTarget: { dataset: { chart: 'sh' } }, touches: [] });
 
-// ---------- 4. 下拉刷新（强制同步） ----------
+// ---------- 4. 刷新、缓存和各种失败 ----------
+const cfg = require(path.join(MP, 'config.js'));
+cfg.metaHeadStartMs = 50; // 先发时间在测试里缩到 50 毫秒（真机 800）
+const hostOf = (u) => u.split('/')[2];
+const downloads = () => calls.downloads; // 成功下完的数据集次数（失败的请求不算）
 await page.load(true);
 for (let i = 0; i < 5; i++) await tick(); // 画布是异步重画的
-check(calls.request.filter((u) => u === 'dataset.json').length === 2, '下拉刷新应重新下载数据集');
+check(downloads() === 2, '下拉刷新应重新下载数据集');
 check(page.data.ov.legend && page.data.ov.legend.date === dataset.priceDate + (dataset.pending ? ' 盘中' : ''), `松手后图例应回到最新值：${page.data.ov.legend && page.data.ov.legend.date}`);
 check(page.data.hero.price && page.data.hero.price.indexOf(dataset.priceDate.slice(5)) >= 0, `首屏应显示价格时点：${page.data.hero.price}`);
-// 网络失败一次应自动重试；数据没变时用本机缓存、不再下载
+// 网络失败一次应自动换地址；数据没变时用本机缓存、不再下载
 await page.load();
 calls.failNext = true;
 await page.load();
-check(!page.data.error, `重试后不应报错：${page.data.error}`);
-check(calls.request.filter((u) => u === 'dataset.json').length === 2, '数据没变时不应重新下载数据集');
+check(!page.data.error && !page.data.statusText.includes('刷新失败'), `一次失败不应让页面进入失败状态：${page.data.error} ${page.data.statusText}`);
+check(downloads() === 2, '数据没变时不应重新下载数据集');
 meta = { ...meta, syncedAt: 2 };
 await page.load();
-check(calls.request.filter((u) => u === 'dataset.json').length === 3, '数据更新后应重新下载');
-// 域名不在合法域名里（体验版最常见的失败）应提示“打开开发调试”，而不是一句原始报错；恢复后要能重新加载
-calls.failAlways = 'request:fail url not in domain list';
-await page.load();
-check(page.data.error && page.data.error.includes('开发调试'), `域名被拦时应提示打开开发调试：${page.data.error}`);
-calls.failAlways = null;
-await page.load();
-check(!page.data.error, `恢复后应能重新加载：${page.data.error}`);
-// 某个数据地址整个连不上时应自动换下一个，并记住走通的那个，下次先试它
-const cfg = require(path.join(MP, 'config.js'));
-const hostOf = (u) => u.split('/')[2];
-storage.dataUrlOk = cfg.dataUrls[0]; // 从“记着第一个地址”开始
-const firstProbe = calls.metaHosts.length;
-calls.failHost = hostOf(cfg.dataUrls[0]);
+check(downloads() === 3, '数据更新后应重新下载');
+
+// 小文件通、大文件下不完：应直接换下一个地址下大文件，并记住它
+storage.dataUrlOk = cfg.dataUrls[1];
+calls.failDatasetHost = hostOf(cfg.dataUrls[1]);
 meta = { ...meta, syncedAt: 3 };
 await page.load();
+check(!page.data.error && downloads() === 4, `大文件下不完时应换地址：${page.data.error}（下载 ${downloads()} 次）`);
+check(storage.dataUrlOk === cfg.dataUrls[0], `应记住把大文件下完的地址：${storage.dataUrlOk}`);
+calls.failDatasetHost = '';
+
+// 某个数据地址整个连不上时应自动换下一个，并记住走通的那个，下次先试它
+storage.dataUrlOk = cfg.dataUrls[0];
+const firstProbe = calls.metaHosts.length;
+calls.failHost = hostOf(cfg.dataUrls[0]);
+meta = { ...meta, syncedAt: 4 };
+await page.load();
 check(!page.data.error, `第一个地址连不上时应换下一个：${page.data.error}`);
-check(calls.metaHosts.slice(firstProbe).join(',') === cfg.dataUrls.slice(0, 2).map(hostOf).join(','), `探测顺序不对：${calls.metaHosts.slice(firstProbe).join(',')}`);
-check(calls.request.filter((u) => u === 'dataset.json').length === 4, '换到可用的地址后应下载数据集');
+check(calls.metaHosts.slice(firstProbe).join(',') === cfg.dataUrls.map(hostOf).join(','), `排第一的地址失败时其余的应接着发出：${calls.metaHosts.slice(firstProbe).join(',')}`);
+check(downloads() === 5, '换到可用的地址后应下载数据集');
 check(storage.dataUrlOk === cfg.dataUrls[1], `应记住走通的地址：${storage.dataUrlOk}`);
 calls.failHost = '';
 await page.load();
-check(calls.metaHosts.slice(firstProbe + 2).join(',') === hostOf(cfg.dataUrls[1]), `下次应先试记住的地址：${calls.metaHosts.slice(firstProbe + 2).join(',')}`);
+check(calls.metaHosts.slice(firstProbe + 4).join(',') === hostOf(cfg.dataUrls[1]), `下次只发记住的地址（它应答快，就不惊动其余的）：${calls.metaHosts.slice(firstProbe + 4).join(',')}`);
+
+// 排第一的地址应答慢（超过先发时间）：其余的接着发出，谁先应答用谁；输掉的请求被取消
+const abortedBefore = calls.aborted;
+const beforeRace = calls.metaHosts.length;
+storage.dataUrlOk = cfg.dataUrls[0];
+calls.delayHost = { host: hostOf(cfg.dataUrls[0]), ms: 400 };
+meta = { ...meta, syncedAt: 5 };
+await page.load();
+check(calls.metaHosts.slice(beforeRace).join(',') === cfg.dataUrls.map(hostOf).join(','), `先发超时后其余的应发出：${calls.metaHosts.slice(beforeRace).join(',')}`);
+check(!page.data.error && storage.dataUrlOk === cfg.dataUrls[1], `应改用先应答的地址：${page.data.error} ${storage.dataUrlOk}`);
+check(calls.aborted > abortedBefore, '其余同时发出的请求应被取消');
+calls.delayHost = '';
+
+// 所有地址都连不上：手上已有数据时继续显示，只在状态行说明；下拉刷新时再弹一条提示
+calls.failAlways = 'request:fail timeout';
+await page.load(true);
+check(!page.data.error && page.data.hero && page.data.statusText.includes('刷新失败'), `刷新失败时应继续显示已有数据：${page.data.error} ${page.data.statusText}`);
+check(calls.toasts.length === 1, '下拉刷新失败应提示一次');
+await page.load();
+check(!page.data.error && calls.toasts.length === 1, '非下拉的加载失败不应弹提示');
+
+// 重新打开小程序、没有缓存、域名被拦（体验版最常见的失败）：整页报错，并提示“打开开发调试”
+delete storage.datasetCache;
+calls.failAlways = 'request:fail url not in domain list';
+const fresh = await relaunch();
+check(fresh.data.error && fresh.data.error.includes('开发调试'), `域名被拦时应提示打开开发调试：${fresh.data.error}`);
+
+// 重新打开小程序、有缓存但网络不通：显示缓存，并在状态行说明；网络恢复后回到正常状态
+calls.failAlways = 'request:fail timeout';
+storage.datasetCache = { key: `${dataset.asOf}|2026-11-30T13:26:54.181Z`, text: JSON.stringify(dataset) };
+const fresh2 = await relaunch();
+check(!fresh2.data.error && fresh2.data.hero && fresh2.data.statusText.includes('刷新失败') && fresh2.data.statusText.includes('截至'), `有缓存时网络不通应显示缓存：${fresh2.data.error} ${fresh2.data.statusText}`);
+calls.failAlways = null;
+await fresh2.load();
+check(!fresh2.data.error && !fresh2.data.statusText.includes('刷新失败'), `网络恢复后应回到正常状态：${fresh2.data.error} ${fresh2.data.statusText}`);
 
 // ---------- 5. 检查视图模型 ----------
-for (const key of ['hero', 'off', 'pnl', 'tot', 'ov', 'sh', 'cost', 'method']) scan(page.data[key], key);
+for (const key of ['hero', 'off', 'pnl', 'tot', 'ov', 'sh', 'cost', 'method', 'statusText', 'error']) scan(page.data[key], key);
 for (const t of [page.data.cost.lots, page.data.cost.all, page.data.method.universe, page.data.method.anchors, page.data.method.calib]) {
   check(t.rows.every((r) => r.length === t.head.length), `表格列数不对：${t.head.join('/')}`);
 }

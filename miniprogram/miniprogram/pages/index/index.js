@@ -153,17 +153,38 @@ Page({
   },
 
   // ---------- 数据 ----------
+  // 打开时先把本机缓存摆出来，再在后台刷新；拉不到就继续显示缓存，只在状态行里说明。
+  // 从没加载成功过（没有任何缓存）才整页报错。下拉刷新不先摆缓存，直接重新拉
   async load(force) {
-    this.setData(force ? { syncing: true } : { loading: true, error: '' });
+    const haveData = !!(D && D.dates && D.dates.length);
+    if (force || haveData) {
+      this.setData({ syncing: true });
+    } else {
+      const cached = readCache();
+      this.setData(cached ? { loading: false, syncing: true, error: '' } : { loading: true, error: '' });
+      if (cached) {
+        D = cached.dataset;
+        this.syncedAt = cached.syncedAt;
+        this.setData({ statusText: cacheStatus(cachedStatusRefreshing, this.syncedAt) });
+        this.renderAll();
+      }
+    }
     try {
       const { dataset, syncedAt } = await fetchDataset(force);
       D = dataset;
       if (!D.dates || !D.dates.length) throw new Error('云端还没有数据');
+      this.syncedAt = syncedAt;
       const t = syncedAt ? formatTime(syncedAt) : '';
       this.setData({ loading: false, syncing: false, statusText: `截至 ${md(D.asOf)}${t ? ` · ${t}` : ''}` });
       this.renderAll();
     } catch (err) {
-      this.setData({ loading: false, syncing: false, error: `加载失败：${errorHint(err)}` });
+      this.setData({ loading: false, syncing: false });
+      if (D && D.dates && D.dates.length) {
+        this.setData({ statusText: cacheStatus(cachedStatusFailed, this.syncedAt) });
+        if (force) wx.showToast({ title: '刷新失败，继续显示之前的数据', icon: 'none', duration: 2500 });
+      } else {
+        this.setData({ error: `加载失败：${errorHint(err)}` });
+      }
     }
   },
   onRefresh() { this.load(true); },
@@ -401,68 +422,107 @@ Page({
   },
 });
 
-function formatTime(ms) {
-  const d = new Date(Number(ms));
+// 时刻 → "21:26"。接受时间戳（数字或数字串）或 ISO 字符串（meta.json 里的 syncedAt 就是 ISO 字符串）；无效时返回空串
+function formatTime(value) {
+  const d = new Date(typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value);
+  if (!value || Number.isNaN(d.getTime())) return '';
   const pad = (n) => (n < 10 ? '0' : '') + n;
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// 读静态数据。先取很小的 meta.json 看数据日期，和本机缓存一致就不下载；
-// 不一致（或下拉刷新）再取 dataset.json（几百 KB）。失败自动重试一次。
+// 读静态数据。先取很小的 meta.json 看数据日期，和本机缓存一致就不下载；不一致（或下拉刷新）再取 dataset.json。
 //
-// 数据地址有多个候选（config.js），按顺序探 meta.json，哪个先应答就用哪个：
-// 它们是同一份文件的几个 CDN 节点，国内对各条线路的干扰时通时断（2026-11-30 实测：17:55 cdn 节点通，
-// 21:17 被重置，gcore 节点 2 秒下完，fastly 节点太慢），写死一个就会时好时坏。
+// 数据地址有多个候选（config.js）。国内到各条线路都是时通时断、快慢不定（2026-11-30 实测见 config.js）：
+//   meta.json 很小：几个地址一起发，谁先应答用谁。排第一的地址有 config.metaHeadStartMs 毫秒的先发权
+//     （它发布得最勤，数据最新；它一失败其余的立刻发出）；
+//   dataset.json（压缩后约 160 KB）：由排在最前的两个地址赛跑，都不行再逐个试其余的。
+// 小文件通了不代表大文件能下完，所以走通的地址分两步记，都是记在本机、下次排在最前。
 async function fetchMeta() {
+  const bases = orderedBases();
+  const { index, data: meta } = await raceJson(bases.map((base) => `${base}/meta.json`), 8000, config.metaHeadStartMs || 0);
+  if (!meta || !meta.asOf) throw new Error('数据地址没有返回有效内容，检查 miniprogram/config.js 的 dataUrls');
+  rememberBase(bases[index]);
+  return { meta, bases: [bases[index], ...bases.filter((_, i) => i !== index)] };
+}
+
+// 候选地址的顺序：上次走通的排第一，其余按 config.js 里的顺序
+function orderedBases() {
   let preferred = '';
   try {
     preferred = wx.getStorageSync(DATA_URL_KEY) || '';
   } catch (err) {
-    // 读不到本机存储就按默认顺序试
+    // 读不到本机存储就按默认顺序
   }
-  const bases = [...config.dataUrls].sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0));
-  let lastErr;
-  for (const base of bases) {
-    try {
-      const meta = await requestJson(`${base}/meta.json`, 0, 8000);
-      if (meta && meta.asOf) {
-        try {
-          wx.setStorageSync(DATA_URL_KEY, base);
-        } catch (err) {
-          // 存不下就算了，下次按默认顺序试
-        }
-        return { meta, base };
-      }
-    } catch (err) {
-      lastErr = err;
+  return [...config.dataUrls].sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0));
+}
+
+function rememberBase(base) {
+  try {
+    wx.setStorageSync(DATA_URL_KEY, base);
+  } catch (err) {
+    // 存不下就算了，下次按默认顺序
+  }
+}
+
+// 本机缓存的数据集。拉不到的时候靠它
+function readCache() {
+  try {
+    const cached = wx.getStorageSync(CACHE_KEY);
+    if (cached && cached.key && cached.text) {
+      const dataset = JSON.parse(cached.text);
+      if (dataset && dataset.dates && dataset.dates.length) return { key: cached.key, dataset, syncedAt: cached.key.split('|')[1] || 0 };
     }
+  } catch (err) {
+    // 缓存坏了就当没有
   }
-  throw lastErr || new Error('数据地址没有返回有效内容，检查 miniprogram/config.js 的 dataUrls');
+  return null;
+}
+
+const cachedStatusRefreshing = 0; // 正在刷新，显示的是缓存
+const cachedStatusFailed = 1;     // 刷新失败，继续显示缓存
+
+// 状态行：显示的是哪一刻的数据
+function cacheStatus(state, syncedAt) {
+  const time = syncedAt ? formatTime(syncedAt) : '';
+  const asOf = D && D.asOf ? md(D.asOf) : '';
+  const head = asOf ? `截至 ${asOf} · ` : '';
+  if (state === cachedStatusFailed) return `${head}刷新失败，显示的是${time ? ` ${time}` : ''}的数据`;
+  return `${head}${time ? `${time} 的数据，` : ''}正在刷新…`;
 }
 
 async function fetchDataset(force) {
-  const { meta, base } = await fetchMeta();
+  const { meta, bases } = await fetchMeta();
   const cacheKey = `${meta.asOf}|${meta.syncedAt}`;
-  let text = null;
-  if (!force) {
-    try {
-      const cached = wx.getStorageSync(CACHE_KEY);
-      if (cached && cached.key === cacheKey) text = cached.text;
-    } catch (err) {
-      // 本机缓存不可用就直接下载
-    }
-  }
-  if (!text) {
-    const dataset = await requestJson(`${base}/dataset.json`);
+  const cached = force ? null : readCache();
+  if (cached && cached.key === cacheKey) return { dataset: cached.dataset, syncedAt: meta.syncedAt };
+  const save = (dataset, base) => {
     if (!dataset || !dataset.dates || !dataset.dates.length) throw new Error('数据集下载失败');
-    text = JSON.stringify(dataset);
+    // 各地址上的版本不一定同步，按实际下到的这份标时间（同步时间写在数据集里；旧的数据集没有，就按 meta 的）
+    const syncedAt = dataset.syncedAt || meta.syncedAt;
+    rememberBase(base);
     try {
-      wx.setStorageSync(CACHE_KEY, { key: cacheKey, text });
+      wx.setStorageSync(CACHE_KEY, { key: `${dataset.asOf}|${syncedAt}`, text: JSON.stringify(dataset) });
     } catch (err) {
       // 超出本机缓存上限就不缓存
     }
+    return { dataset, syncedAt };
+  };
+  if (bases.length === 1) return save(await requestJson(`${bases[0]}/dataset.json`, 1), bases[0]);
+  try {
+    // 前两个地址赛跑；都不行再逐个试其余的
+    const { index, data } = await raceJson(bases.slice(0, 2).map((base) => `${base}/dataset.json`), 20000);
+    return save(data, bases[index]);
+  } catch (err) {
+    let lastErr = err;
+    for (const base of bases.slice(2)) {
+      try {
+        return save(await requestJson(`${base}/dataset.json`, 0), base);
+      } catch (err2) {
+        lastErr = err2;
+      }
+    }
+    throw lastErr;
   }
-  return { dataset: JSON.parse(text), syncedAt: meta.syncedAt };
 }
 
 function requestJson(url, retries = 1, timeout = 20000) {
@@ -476,6 +536,42 @@ function requestJson(url, retries = 1, timeout = 20000) {
       },
     });
     attempt(retries);
+  });
+}
+
+// 同时向几个地址发同一个请求，谁先成功用谁（其余的取消），都失败才报错，报最后一个的错。
+// 第一个地址有 headStartMs 毫秒的先发权：其余的等这么久再发；但第一个一失败，其余的立刻发出。
+// 结果是 { index, data }：index 是赢的那个地址在 urls 里的下标
+function raceJson(urls, timeout, headStartMs = 0) {
+  return new Promise((resolve, reject) => {
+    const tasks = urls.map(() => null);
+    let pending = urls.length;
+    let lastErr;
+    const settle = (i, err, res) => {
+      if (pending === 0) return;
+      if (err || !res || res.statusCode !== 200) {
+        // 失败对象（{ errMsg }）统一包成带 message 的 Error，后面翻译提示时只看 message
+        lastErr = err ? new Error(err.message || err.errMsg || '请求失败') : new Error(`HTTP ${res && res.statusCode}`);
+        if (--pending === 0) reject(lastErr);
+        else if (i === 0) releaseOthers();
+        return;
+      }
+      pending = 0;
+      tasks.forEach((t) => t && t.abort && t.abort());
+      resolve({ index: i, data: res.data });
+    };
+    const send = (i) => {
+      if (pending === 0 || tasks[i]) return;
+      tasks[i] = wx.request({
+        url: urls[i], method: 'GET', timeout, dataType: 'json',
+        success: (res) => settle(i, null, res),
+        fail: (err) => settle(i, err),
+      });
+    };
+    const releaseOthers = () => urls.forEach((_, i) => i > 0 && send(i));
+    send(0);
+    if (headStartMs > 0) setTimeout(releaseOthers, headStartMs);
+    else releaseOthers();
   });
 }
 

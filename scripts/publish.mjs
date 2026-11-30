@@ -47,13 +47,16 @@ async function main() {
   }
   const [shares, kline] = await Promise.all([store.readJSON('shares'), store.readJSON('kline')]);
   const dataset = compactDataset(buildDataset({ shares: shares ?? {}, kline: kline ?? {}, official: loadOfficial() }));
+  // 同步时间也写进数据集：小程序从几个托管地址里挑先下完的那份，各地址上的版本不一定同步，要按实际下到的那份标时间
+  const syncedAt = new Date().toISOString();
+  dataset.syncedAt = syncedAt;
 
   await fs.mkdir(DIST_DIR, { recursive: true });
   const meta = {
     asOf: dataset.asOf, // 份额截至（最后一个已发布日）
     priceDate: dataset.priceDate, // 价格截至（交易日盘中是当天）
     pending: dataset.pending, // 末尾是否带着盘中价格点
-    syncedAt: new Date().toISOString(),
+    syncedAt,
     etfs: dataset.etfs.length,
     days: dataset.dates.length,
   };
