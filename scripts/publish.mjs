@@ -39,7 +39,10 @@ async function main() {
   if (!process.argv.includes('--no-sync')) {
     const report = await syncData(store, (p) => process.stdout.write(`[${p.phase}] ${p.done}/${p.total}   \r`));
     process.stdout.write('\n');
-    console.log(`[sync] 行情 ${report.kline} 个，沪市补 ${report.sseDays} 天，深市补 ${report.szseDays} 天，失败 ${report.failed.length} 项`);
+    // “缺”是缓存里还没有、这次去请求的；“补上”是请求回来确实拿到的。缺了却没补上、而失败为 0，说明交易所还没发布这一天
+    const gap = (name, unit, missing, got, extra = '') => (missing ? `${name}缺 ${missing} ${unit}、补上 ${got}${extra}` : `${name}无缺失`);
+    const szse = gap('深市', '项', report.szseDays, report.szseGot, report.szseEntry ? `（走 ${report.szseEntry}）` : '');
+    console.log(`[sync] 行情 ${report.kline} 个，${gap('沪市', '天', report.sseDays, report.sseGot)}，${szse}，失败 ${report.failed.length} 项`);
     for (const f of report.failed) console.error(`  没取到：${f}（下次再补）`);
   }
   const [shares, kline] = await Promise.all([store.readJSON('shares'), store.readJSON('kline')]);
