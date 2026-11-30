@@ -1,0 +1,23 @@
+# 数据源连通性诊断：只在 Actions 页面手动运行（diagnose → Run workflow）。
+# 数据迟迟不更新时先跑它：各个数据源从 GitHub 的服务器连不连得上、握手要多久、失败是什么错误、
+# 交易所当天有没有发布数据。看完再看 sync 工作流的日志。
+name: diagnose
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 测试各数据源
+        run: node scripts/diagnose-sources.mjs
