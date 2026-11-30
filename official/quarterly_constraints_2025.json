@@ -1,0 +1,330 @@
+{
+  "year": 2025,
+  "generatedAt": "2026-11-30T13:21:56",
+  "items": [
+    {
+      "code": "510050",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "上证50交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "510300",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "投 报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "华泰柏瑞沪深300交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "510310",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达沪深300交易型开放式指数发起式证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "510330",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "华夏沪深300交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "159919",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "嘉实沪深300交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "510500",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "中证500交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "512100",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "南方中证1000交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "159915",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达创业板交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "588080",
+      "year": 2025,
+      "quarter": "Q1",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达上证科创板50成份交易型开放式指数证券投资基金2025年第1季度报告",
+      "publishedAt": "2025-04-22"
+    },
+    {
+      "code": "510050",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "上证50交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "510300",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "unknown",
+      "quote": "投 报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "华泰柏瑞沪深300交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "510310",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达沪深300交易型开放式指数发起式证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "510330",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "华夏沪深300交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "159919",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "嘉实沪深300交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "510500",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "中证500交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "512100",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "南方中证1000交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "159915",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达创业板交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "588080",
+      "year": 2025,
+      "quarter": "Q2",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达上证科创板50成份交易型开放式指数证券投资基金2025年第2季度报告",
+      "publishedAt": "2025-07-21"
+    },
+    {
+      "code": "510050",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "上证50交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "510300",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "投 报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "华泰柏瑞沪深300交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "510310",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达沪深300交易型开放式指数发起式证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "510330",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "华夏沪深300交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "159919",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "嘉实沪深300交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "510500",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "中证500交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "512100",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "南方中证1000交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "159915",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达创业板交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "588080",
+      "year": 2025,
+      "quarter": "Q3",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达上证科创板50成份交易型开放式指数证券投资基金2025年第3季度报告",
+      "publishedAt": "2025-10-28"
+    },
+    {
+      "code": "510050",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "上证50交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "510300",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "华泰柏瑞沪深300交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "510310",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达沪深300交易型开放式指数发起式证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "510330",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "unknown",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "华夏沪深300交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "159919",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况 报告期末持有基金情况",
+      "report": "嘉实沪深300交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "510500",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "中证500交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "512100",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "（表格式披露，见报告原文）",
+      "report": "南方中证1000交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "159915",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达创业板交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    },
+    {
+      "code": "588080",
+      "year": 2025,
+      "quarter": "Q4",
+      "status": "institution",
+      "quote": "报告期内持有基金份额变化情况",
+      "report": "易方达上证科创板50成份交易型开放式指数证券投资基金2025年第4季度报告",
+      "publishedAt": "2026-01-22"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "outputDirectory": "dist",
+  "caches": [
+    { "source": "/*.json", "cacheTtl": 60 }
+  ]
+}

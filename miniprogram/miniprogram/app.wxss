@@ -1,0 +1,146 @@
+/* 全局样式：变量、卡片、标签、图例、表格、迷你走势等公共部分。取值和网页版 public/index.html 一致 */
+page {
+  --bg: #F3F4F6;
+  --card: #ffffff;
+  --line: #EBEDF1;
+  --line2: #F4F5F7;
+  --text: #171A21;
+  --sub: #868C96;
+  --up: #F23645;   /* A 股习惯：红涨绿跌 */
+  --down: #089981;
+  --flat: #868C96;
+  --brand: #E64545;
+  --est: #7B5CFF;  /* 国家队估算 */
+  --tot: #2B303B;  /* ETF 总份额 */
+  --idx: #E8A200;  /* 指数 */
+  --off: #2A6EF5;  /* 官方披露 */
+  --warn: #D9820B;
+  --radius: 12px;
+
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+}
+
+.num { font-variant-numeric: tabular-nums; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.flat { color: var(--flat); }
+.b { font-weight: 600; color: var(--text); }
+.dim { color: var(--sub); font-size: 12px; }
+.unit { font-size: 13px; font-weight: 400; color: var(--sub); margin-left: 4px; }
+
+/* ---------- 卡片 ---------- */
+.card { background: var(--card); border-radius: var(--radius); padding: 14px; min-width: 0; margin-bottom: 10px; }
+.card-h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.card-h .t { font-size: 15px; font-weight: 600; white-space: nowrap; margin-right: 8px; }
+.card-h .s { color: var(--sub); font-size: 12px; font-weight: 400; margin-left: 6px; white-space: nowrap; }
+.tag { display: inline-block; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
+.tag.est { color: var(--est); }
+.tag.off { color: var(--off); }
+.tag.warn { color: var(--warn); margin-left: 6px; }
+.tag.gray { color: var(--sub); }
+.kpi-label { color: var(--sub); font-size: 12px; }
+.kpi-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.kpi-row .v { font-size: 15px; font-weight: 600; margin-top: 2px; }
+.kpi-row4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.kpi-row4 .v { font-size: 14px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+.note { color: var(--sub); font-size: 12px; margin-top: 10px; line-height: 1.55; }
+
+/* ---------- 区间页签 ---------- */
+.tabs { white-space: nowrap; width: 100%; max-width: 100%; }
+.tab { display: inline-block; padding: 5px 9px; font-size: 13px; color: var(--sub); border-bottom: 2px solid transparent; }
+.tab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--brand); }
+
+/* ---------- 图例 ---------- */
+.legend { display: flex; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--sub); min-height: 20px; margin-bottom: 2px; }
+.lg { display: inline-flex; align-items: center; margin: 4px 14px 0 0; white-space: nowrap; }
+.lg .b { font-weight: 600; margin-left: 5px; }
+.chg { font-size: 12px; margin-left: 5px; }
+.lg-date { color: var(--text); font-weight: 600; margin-right: 14px; }
+.sw { display: inline-block; width: 14px; height: 0; border-top: 2.5px solid; border-radius: 2px; flex: none; margin-right: 5px; }
+.sw.est { border-color: var(--est); }
+.sw.tot { border-color: var(--tot); opacity: 0.5; }
+.sw.idx { border-top-style: dashed; border-color: var(--idx); }
+.sw.ref { border-top-style: dashed; border-color: #59616E; }
+.sw.ma5 { border-color: #2A6EF5; }
+.sw.ma10 { border-color: #E8A200; }
+.sw.ma20 { border-color: #B24BF3; }
+.sw.bar { width: 6px; height: 12px; border: 0; border-radius: 1px; background: rgba(242, 54, 69, 0.55); }
+.ma5 { color: #2A6EF5; }
+.ma10 { color: #E8A200; }
+.ma20 { color: #B24BF3; }
+.ref-c { color: #59616E; font-weight: 600; }
+.est-c { color: var(--est); font-weight: 600; }
+
+/* ---------- 筹码 ---------- */
+.chips { display: flex; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+.chips .lbl { color: var(--sub); font-size: 12px; margin-right: 8px; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 9px; font-size: 12.5px; line-height: 1.4; white-space: nowrap; margin: 0 6px 6px 0; }
+.chip.on { background: #FDECEE; border-color: var(--brand); color: var(--brand); font-weight: 600; }
+.chip-hover { background: #F3F4F6; }
+.sig-row { white-space: nowrap; padding-top: 10px; }
+.sig-row .lbl { display: inline-block; color: var(--sub); font-size: 12px; margin-right: 6px; line-height: 22px; }
+.sig { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--line2); white-space: nowrap; margin-right: 6px; }
+.sig.up { background: #FDECEE; }
+.sig.down { background: #E4F4F0; }
+
+/* ---------- 分段选择 ---------- */
+.seg { display: inline-flex; background: var(--line2); border-radius: 8px; padding: 2px; }
+.seg-btn { padding: 4px 10px; font-size: 13px; color: var(--sub); border-radius: 6px; white-space: nowrap; }
+.seg-btn.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+
+/* ---------- 对比条 ---------- */
+.bars .row { display: grid; grid-template-columns: 72px minmax(0, 1fr) 78px; align-items: center; padding: 6px 0; font-size: 13px; }
+.bars .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .track { position: relative; height: 14px; margin: 0 10px; }
+.bars .track::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line); }
+.bars .bar { position: absolute; top: 0; height: 14px; border-radius: 2px; min-width: 2px; }
+.bars .bar.up { left: 50%; background: var(--up); }
+.bars .bar.down { right: 50%; background: var(--down); }
+.bars .val { text-align: right; font-weight: 600; }
+
+/* ---------- 列表 ---------- */
+.list .item { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; padding: 10px 0; border-top: 1px solid var(--line2); text-align: right; }
+.list .item:first-child { border-top: 0; }
+.list .nm { text-align: left; min-width: 0; }
+.list .nm .b { font-weight: 600; display: block; }
+.list .nm .s { display: block; color: var(--sub); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list .val { font-weight: 600; font-size: 15px; display: block; }
+.list .chg { font-size: 12.5px; display: block; }
+.list .item.on { background: #FFF4F4; box-shadow: inset 3px 0 0 var(--brand); margin: 0 -14px; padding-left: 14px; padding-right: 14px; border-top-color: transparent; }
+.list .item.on + .item { border-top-color: transparent; }
+.item-hover { background: #FAFBFC; }
+.spark { display: block; width: 72px; height: 26px; }
+
+/* ---------- 键值网格 ---------- */
+.kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.kv .v { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.kv .sub-v { font-size: 11px; color: var(--sub); font-weight: 400; }
+
+/* ---------- 表格 ---------- */
+.tbl-wrap { overflow-x: auto; width: 100%; }
+.tbl { display: flex; flex-direction: column; min-width: 100%; }
+.tr { display: flex; align-items: flex-start; border-bottom: 1px solid var(--line2); }
+.tr.total { border-bottom: 0; }
+.td { flex: 1 1 0; padding: 7px 6px; text-align: right; white-space: nowrap; font-size: 12.5px; min-width: 0; }
+.td:first-child { text-align: left; flex-shrink: 0; }
+.th .td { color: var(--sub); }
+.total .td { font-weight: 600; }
+.td-sub { color: var(--sub); font-size: 11.5px; white-space: normal; }
+
+/* ---------- 文字 ---------- */
+.h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.h3.gap { margin-top: 12px; }
+.p { margin: 6px 0; color: #3B4049; font-size: 13px; line-height: 1.65; }
+.ul { margin: 6px 0; }
+.li { position: relative; padding-left: 14px; color: #3B4049; font-size: 13px; line-height: 1.7; }
+.li::before { content: ''; position: absolute; left: 0; top: 11px; width: 5px; height: 5px; border-radius: 50%; background: #3B4049; }
+.dl { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 13px; }
+.dt { color: var(--sub); }
+.dd { font-weight: 500; text-align: right; margin-left: 12px; }
+.adj { padding: 7px 0; border-top: 1px solid var(--line2); }
+.adj:first-child { border-top: 0; }
+.adj .why { color: var(--sub); font-size: 12px; margin-top: 2px; }

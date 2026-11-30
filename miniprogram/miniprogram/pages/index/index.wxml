@@ -1,0 +1,287 @@
+<!-- 通用表格：t = { head: [字符串], rows: [[{ text, tone, sub }]], total: [...] | null } -->
+<template name="table">
+  <view class="tbl-wrap">
+    <view class="tbl">
+      <view class="tr th">
+        <view class="td" wx:for="{{t.head}}" wx:key="*this">{{item}}</view>
+      </view>
+      <view class="tr" wx:for="{{t.rows}}" wx:for-item="row" wx:key="index">
+        <view class="td {{c.tone}}" wx:for="{{row}}" wx:for-item="c" wx:key="index">
+          <text>{{c.text}}</text>
+          <view wx:if="{{c.sub}}" class="td-sub">{{c.sub}}</view>
+        </view>
+      </view>
+      <view class="tr total" wx:if="{{t.total}}">
+        <view class="td {{c.tone}}" wx:for="{{t.total}}" wx:for-item="c" wx:key="index"><text>{{c.text}}</text></view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<!-- 图例：legend = { date, items: [{ sw, name, value, chg: { text, tone } | null, tone }] } -->
+<template name="legend">
+  <view class="legend" wx:if="{{legend}}">
+    <text class="lg-date num">{{legend.date}}</text>
+    <view class="lg" wx:for="{{legend.items}}" wx:key="name">
+      <view class="sw {{item.sw}}"></view>
+      <text>{{item.name}}</text>
+      <text class="b num">{{item.value}}</text>
+      <text wx:if="{{item.chg}}" class="chg num {{item.chg.tone}}">{{item.chg.text}}</text>
+    </view>
+  </view>
+</template>
+
+<view class="app">
+  <view class="main">
+    <view class="appbar">
+      <view class="appbar-l">
+        <view class="h1">汪汪队持仓跟踪</view>
+        <view class="sub">国家队（汇金系）· 宽基 ETF 份额与持仓估算</view>
+      </view>
+      <view class="status">
+        <view class="dot {{loading || syncing ? 'busy' : (error ? 'err' : '')}}"></view>
+        <text>{{statusText}}</text>
+        <view class="iconbtn" hover-class="iconbtn-hover" bindtap="onRefresh">刷新</view>
+      </view>
+    </view>
+
+    <view class="loading" wx:if="{{loading}}">正在从云端取数据…</view>
+    <view class="loading" wx:if="{{error}}">
+      <view>{{error}}</view>
+      <view class="iconbtn retry" hover-class="iconbtn-hover" bindtap="onRetry">重试</view>
+    </view>
+
+    <!-- ================= 总览 ================= -->
+    <view class="pane overview" hidden="{{tab !== 'overview' || loading || !!error}}">
+      <view class="card hero" wx:if="{{hero}}">
+        <view class="kpi-label">国家队估算持仓<text class="tag est">估计</text></view>
+        <view class="big num">{{hero.qty}}<text class="unit">亿份</text></view>
+        <view class="mv">≈ {{hero.value}} 亿元（{{hero.price}}）</view>
+        <view class="kpi-row">
+          <view><view class="kpi-label">较官方锚点</view><view class="v num {{hero.since.tone}}">{{hero.since.text}}</view></view>
+          <view><view class="kpi-label">近20日</view><view class="v num {{hero.d20.tone}}">{{hero.d20.text}}</view></view>
+          <view><view class="kpi-label">近5日</view><view class="v num {{hero.d5.tone}}">{{hero.d5.text}}</view></view>
+        </view>
+        <view class="ref-line">
+          <view class="sw ref"></view>
+          <text>份额参照</text><text class="b num">{{hero.ref}}</text><text>亿份 · 较锚点</text>
+          <text class="num {{hero.refChange.tone}}">{{hero.refChange.text}}</text>
+          <text class="dim">官方锚点 + 此后全部份额变化，是净买入的上限</text>
+        </view>
+        <view class="note">{{hero.note}}<text class="{{hero.today.tone}}">{{hero.today.text}}</text></view>
+      </view>
+
+      <view class="pair" wx:if="{{off}}">
+        <view class="card">
+          <view class="kpi-label">官方持仓<text class="tag off">年报</text></view>
+          <view class="v num">{{off.qty}}<text class="unit">亿份</text></view>
+          <view class="note">{{off.note}}</view>
+        </view>
+        <view class="card">
+          <view class="kpi-label">估算浮盈亏<text class="tag est">估计</text></view>
+          <view class="v {{pnl.tone}}">{{pnl.text}}<text class="unit">亿元</text></view>
+          <view class="note">{{pnl.note}}</view>
+        </view>
+      </view>
+
+      <view class="card chartcard" wx:if="{{ov}}">
+        <view class="card-h">
+          <view class="t">持仓走势<text class="s" wx:if="{{ov.scopeName}}">{{ov.scopeName}}</text></view>
+          <scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+            <view class="tab {{item.on ? 'on' : ''}}" wx:for="{{ov.ranges}}" wx:key="k" data-k="{{item.k}}" bindtap="onOvRange">{{item.label}}</view>
+          </scroll-view>
+        </view>
+        <template is="legend" data="{{legend: ov.legend}}"></template>
+        <canvas type="2d" id="ovChart" class="chart" data-chart="ov" bindtouchstart="onTouch" bindtouchmove="onTouch" bindtouchend="onTouch" bindtouchcancel="onTouch"></canvas>
+        <view class="chips">
+          <text class="lbl">标的</text>
+          <view class="chip {{item.on ? 'on' : ''}}" hover-class="chip-hover" wx:for="{{ov.scopes}}" wx:key="k" data-k="{{item.k}}" bindtap="onOvScope">{{item.label}}</view>
+        </view>
+        <view class="chips">
+          <text class="lbl">图层</text>
+          <view class="chip {{item.on ? 'on' : ''}}" hover-class="chip-hover" wx:for="{{ov.layers}}" wx:key="k" data-k="{{item.k}}" bindtap="onOvLayer">{{item.label}}</view>
+        </view>
+        <view class="chips">
+          <text class="lbl">指数</text>
+          <view class="chip {{item.on ? 'on' : ''}}" hover-class="chip-hover" wx:for="{{ov.indexes}}" wx:key="k" data-k="{{item.k}}" bindtap="onOvIndex">{{item.label}}</view>
+        </view>
+        <scroll-view class="sig-row" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+          <text class="lbl">信号日</text>
+          <text class="sig {{item.tone}}" wx:for="{{ov.signals}}" wx:key="text">{{item.text}}</text>
+          <text class="sig" wx:if="{{!ov.signals.length}}">暂无</text>
+        </scroll-view>
+      </view>
+
+      <view class="card tot" wx:if="{{tot}}">
+        <view class="kpi-label">{{tot.title}}<text class="tag gray">交易所数据</text></view>
+        <view class="v num">{{tot.qty}}<text class="unit">亿份</text></view>
+        <view class="note"><text class="{{item.tone}}" wx:for="{{tot.today}}" wx:key="index">{{item.text}}</text></view>
+        <view class="kpi-row4">
+          <view wx:for="{{tot.row}}" wx:key="k"><view class="kpi-label">{{item.k}}</view><view class="v num {{item.v.tone}}">{{item.v.text}}</view></view>
+        </view>
+        <view class="note">全体持有人的合计，不是国家队持仓；它的变化是国家队净买入的上限。</view>
+      </view>
+    </view>
+
+    <!-- ================= 份额 ================= -->
+    <view class="pane shares" hidden="{{tab !== 'shares' || loading || !!error}}">
+      <view class="card compare" wx:if="{{sh}}">
+        <view class="card-h">
+          <view class="t">份额增减对比<text class="s">{{sh.compareSub}}</text></view>
+          <view class="seg">
+            <view class="seg-btn {{item.on ? 'on' : ''}}" wx:for="{{sh.window}}" wx:key="k" data-k="{{item.k}}" bindtap="onShWindow">{{item.label}}</view>
+          </view>
+        </view>
+        <view class="bars">
+          <view class="row" wx:for="{{sh.bars}}" wx:key="name">
+            <text class="nm">{{item.name}}</text>
+            <view class="track"><view class="bar {{item.tone}}" style="width: {{item.width}}%"></view></view>
+            <text class="val num {{item.tone}}">{{item.val.text}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="card listcard" wx:if="{{sh}}">
+        <view class="card-h"><view class="t">各 ETF 份额<text class="s">点一行看走势</text></view></view>
+        <view class="list">
+          <view class="item {{item.on ? 'on' : ''}}" hover-class="item-hover" wx:for="{{sh.list}}" wx:key="code" data-k="{{item.code}}" bindtap="onShScope">
+            <view class="nm"><text class="b">{{item.short}}</text><text class="s">{{item.sub}}</text></view>
+            <canvas type="2d" class="spark" data-code="{{item.code}}"></canvas>
+            <view class="r"><text class="val num">{{item.val}}</text><text class="chg num {{item.chg.tone}}">{{item.chg.text}}</text></view>
+          </view>
+        </view>
+      </view>
+
+      <view class="card detail" wx:if="{{sh}}">
+        <view class="card-h">
+          <view class="t">{{sh.detailTitle}}</view>
+          <scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+            <view class="tab {{item.on ? 'on' : ''}}" wx:for="{{sh.ranges}}" wx:key="k" data-k="{{item.k}}" bindtap="onShRange">{{item.label}}</view>
+          </scroll-view>
+        </view>
+        <template is="legend" data="{{legend: sh.legend}}"></template>
+        <canvas type="2d" id="shChart" class="chart" data-chart="sh" bindtouchstart="onTouch" bindtouchmove="onTouch" bindtouchend="onTouch" bindtouchcancel="onTouch"></canvas>
+        <view class="chips">
+          <text class="lbl">指数</text>
+          <view class="chip {{item.on ? 'on' : ''}}" hover-class="chip-hover" wx:for="{{sh.indexes}}" wx:key="k" data-k="{{item.k}}" bindtap="onShIndex">{{item.label}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- ================= 成本线 ================= -->
+    <view class="pane cost" hidden="{{tab !== 'cost' || loading || !!error}}">
+      <view class="card summary" wx:if="{{cost}}">
+        <view class="card-h">
+          <view class="t">{{cost.name}}<text class="s">{{cost.code}}</text></view>
+          <text class="tag est">估计</text>
+        </view>
+        <view class="chips">
+          <text class="lbl">标的</text>
+          <view class="chip {{item.on ? 'on' : ''}}" hover-class="chip-hover" wx:for="{{cost.codes}}" wx:key="k" data-k="{{item.k}}" bindtap="onCostCode">{{item.label}}</view>
+        </view>
+        <view class="kv">
+          <view wx:for="{{cost.kv}}" wx:key="k">
+            <view class="kpi-label">{{item.k}}</view>
+            <view class="v num {{item.tone}}">{{item.v}}<text wx:if="{{item.sub}}" class="sub-v">{{item.sub}}</text></view>
+          </view>
+        </view>
+        <view class="note">{{cost.note}}</view>
+      </view>
+
+      <view class="card lots" wx:if="{{cost}}">
+        <view class="card-h"><view class="t">持仓批次<text class="s">先进先出</text></view></view>
+        <template is="table" data="{{t: cost.lots}}"></template>
+      </view>
+
+      <view class="card all" wx:if="{{cost}}">
+        <view class="card-h"><view class="t">标的对比<text class="s">持仓与盈亏单位亿元，价格单位元</text></view></view>
+        <template is="table" data="{{t: cost.all}}"></template>
+      </view>
+
+      <view class="card kline" wx:if="{{cost}}">
+        <view class="card-h">
+          <view class="t">日K · 成本线</view>
+          <scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+            <view class="tab {{item.on ? 'on' : ''}}" wx:for="{{cost.ranges}}" wx:key="k" data-k="{{item.k}}" bindtap="onCostRange">{{item.label}}</view>
+          </scroll-view>
+        </view>
+        <view class="legend" wx:if="{{cost.legend}}">
+          <text class="lg-date num">{{cost.legend.date}}</text>
+          <view class="lg"><text>开</text><text class="b num">{{cost.legend.o}}</text></view>
+          <view class="lg"><text>高</text><text class="b num">{{cost.legend.h}}</text></view>
+          <view class="lg"><text>低</text><text class="b num">{{cost.legend.l}}</text></view>
+          <view class="lg"><text>收</text><text class="b num {{cost.legend.chg.tone}}">{{cost.legend.c}}</text><text class="chg num {{cost.legend.chg.tone}}">{{cost.legend.chg.text}}</text></view>
+          <view class="lg"><view class="sw ma5"></view><text>MA5</text><text class="b num ma5">{{cost.legend.ma5}}</text></view>
+          <view class="lg"><view class="sw ma10"></view><text>MA10</text><text class="b num ma10">{{cost.legend.ma10}}</text></view>
+          <view class="lg"><view class="sw ma20"></view><text>MA20</text><text class="b num ma20">{{cost.legend.ma20}}</text></view>
+        </view>
+        <canvas type="2d" id="costChart" class="chart" data-chart="cost" bindtouchstart="onTouch" bindtouchmove="onTouch" bindtouchend="onTouch" bindtouchcancel="onTouch"></canvas>
+      </view>
+    </view>
+
+    <!-- ================= 口径 ================= -->
+    <view class="pane method" hidden="{{tab !== 'method' || loading || !!error}}">
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">数据状态</view>
+        <view class="dl"><block wx:for="{{method.status}}" wx:key="k"><text class="dt">{{item.k}}</text><text class="dd">{{item.v}}</text></block></view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">三条线各是什么</view>
+        <view class="ul">
+          <view class="li"><text class="ref-c">份额参照</text>：官方持仓 + 此后全部份额变化，每天都动。它不区分买家，是国家队净买入的上限。</view>
+          <view class="li"><text class="est-c">国家队估算</text>：官方定水平；只有“信号日”的份额变化才算国家队的动作；季报写明没有 20% 以上大户的季度，持仓压到 20%×总份额以下；新披露到达时校准。</view>
+          <view class="li"><text class="b">信号日</text>：某只 ETF 当日份额增减超过“过去 {{method.params.window}} 个交易日增减的中位数 ± {{method.params.k}}×MAD”，且当天同向异动的 ETF 不少于 {{method.params.minCount}} 只。</view>
+          <view class="li"><text class="b">日增减柱</text>：每天的总份额变化，信号日用实色。</view>
+        </view>
+        <view class="p">份额参照在涨而国家队估算不动，说明“有申购，但没被认定为国家队动作”——可能是别人在买，也可能是国家队在连续多日 moderate 地买（信号规则认不出）。要等下一份官方披露才能分辨。</view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">标的池（按官方披露反推）</view>
+        <template is="table" data="{{t: method.universe}}"></template>
+        <view class="p">{{method.universeNote}}</view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">官方锚点（汇金系）</view>
+        <template is="table" data="{{t: method.anchors}}"></template>
+        <view class="p">市值为份额 × 报告期末净值。数据由基金年报、中报原文抽取。</view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">校准记录</view>
+        <template is="table" data="{{t: method.calib}}"></template>
+        <view class="p">单位亿份。误差 = 官方值 − 推断值，为正说明信号日规则漏掉了国家队的一部分买入。</view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">季报约束调整</view>
+        <view class="adj" wx:for="{{method.adjustments}}" wx:key="head">
+          <view class="num">{{item.head}}<text wx:if="{{item.inferred}}" class="tag warn">推定</text></view>
+          <view class="why">{{item.why}}</view>
+        </view>
+        <view class="p" wx:if="{{!method.adjustments.length}}">暂无</view>
+        <view class="p">单位亿份。推断值高于季报给出的上限时压到上限，说明此前一段的推断偏高（多半是没被识别为信号日的赎回）。</view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">几种口径的对比</view>
+        <view class="dl"><block wx:for="{{method.compare}}" wx:key="k"><text class="dt">{{item.k}}</text><text class="dd {{item.v.tone}}">{{item.v.text}}</text></block></view>
+        <view class="p">原帖把份额变化全部算给国家队，并在持仓清零后重新起算；这里只按原帖的 6 只算，留作对照。</view>
+      </view>
+      <view class="card" wx:if="{{method}}">
+        <view class="h3">数据源</view>
+        <view class="ul">
+          <view class="li">ETF 份额：上交所「ETF 规模」、深交所「基金规模」接口，交易日收盘后发布，单位万份，换算为亿份。</view>
+          <view class="li">收盘价与指数：东方财富日线，备用新浪；不复权。</view>
+          <view class="li">官方持仓：基金年报、中报的“期末上市基金前十名持有人”；季报的“单一投资者持有比例达到或超过 20%”一栏。</view>
+        </view>
+        <view class="h3 gap">声明</view>
+        <view class="p">估算值为数据分析结果，不构成投资建议。官方数据来自公开披露。</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 导航：窄屏固定在底部，宽屏（折叠屏展开）变成左侧竖条 -->
+  <view class="nav">
+    <view class="nav-item {{item.on ? 'on' : ''}}" wx:for="{{tabs}}" wx:key="k" data-tab="{{item.k}}" bindtap="onTab">
+      <view class="nav-ico {{item.k}}"></view>
+      <text>{{item.label}}</text>
+    </view>
+  </view>
+</view>

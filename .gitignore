@@ -1,0 +1,10 @@
+# 行情缓存每次同步都会重新拉取（16 个请求），不需要进仓库；
+# 份额缓存 data/shares.json 要进仓库，GitHub Actions 靠它只补增量
+data/kline.json
+data/*.tmp
+.DS_Store
+node_modules/
+# EdgeOne CLI 部署时在当前目录留下的压缩包
+cli.zip
+# 外部参考资料的原样快照（从微信收到的别人写的方案），不推到公开仓库
+docs/reference/国家队*.md

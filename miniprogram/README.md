@@ -1,0 +1,134 @@
+# 微信小程序版
+
+「汪汪队持仓跟踪」的小程序版本。页面是原生小程序（WXML / WXSS / JS）；后端是 **GitHub Actions 的定时任务**：每天收盘后把数据算好，写成静态 JSON 提交回仓库，小程序用 `wx.request` 直接读。
+
+不需要服务器，不需要云开发，也不依赖哪台电脑开机。
+
+> 状态：代码写完，发布脚本和页面逻辑在本机验证过；**工作流还没有在 GitHub 上跑过，EdgeOne 部署那一步没有实际执行过，小程序也没有在开发者工具里编译、上传过**（写代码的机器没有登录 GitHub，没有 EdgeOne 的 API Token，也没装开发者工具）。
+
+## 它怎么工作
+
+```
+GitHub Actions  (.github/workflows/sync.yml)
+  交易日 09:30 ~ 15:30 每小时：只更新价格
+  交易日 22:30、次日 08:30：补上当天的份额
+  也可以在 Actions 页面手动运行
+     │
+     └─ node scripts/publish.mjs
+          同步交易所份额、行情（只补缺的一两天；盘中用实时行情补当天那根 K 线）→ 算数据集
+          → 写 dist/dataset.json（约 550 KB）、dist/meta.json（几十字节）
+          → 每次都部署到托管；份额日期变了才提交回仓库
+                                   │
+                    EdgeOne Pages：国内能访问的静态托管，需要绑定自有域名
+小程序  ──wx.request──────────────┘
+          先读 meta.json 看数据有没有更新；没更新用本机缓存，更新了再下载 dataset.json
+```
+
+盘中每小时刷新改变的是价格（市值、浮盈亏、K 线、指数叠加）；份额要等交易所收盘后发布，所以份额类指标一天只变一次。
+
+数据地址有三种选法，推荐第一种：
+
+| 放哪里 | 体验版 | 正式版 | 说明 |
+|---|---|---|---|
+| **EdgeOne Pages + 自有备案域名**（推荐） | 可用 | 可用，能配成合法域名 | 见下面“用 EdgeOne Pages 托管” |
+| EdgeOne Pages + 未备案域名 | 可用，需打开“开发调试” | 不可用 | 只能选“全球可用区（不含中国大陆）”，国内访问没有保障 |
+| GitHub raw 地址 | 可用，需打开“开发调试”，但国内访问不稳定 | 不可用 | 只适合临时测试 |
+
+和网页版、本机服务用的是同一套 `lib/` 代码，所以数字一致。
+
+## 先说清楚三个限制
+
+**1. 域名。** 小程序正式版只能请求已备案的 HTTPS 域名，配在后台的“request 合法域名”里。GitHub 的域名（`raw.githubusercontent.com`、`*.github.io`）没有备案，配不进去。体验版打开“开发调试”后可以请求任意域名，所以用 GitHub 地址也能做内部测试；要发正式版就用 EdgeOne Pages 加一个已备案的域名。
+
+**2. EdgeOne Pages 的默认域名在中国大陆不能直接访问。** 官方文档写明：大陆网络要用一个有效期 3 小时的预览链接，过期返回 401；只有中国大陆以外的网络能直接访问默认域名。所以用 EdgeOne 托管必须绑定自己的域名。绑定域名时：选“中国大陆可用区”或“全球可用区”要求域名已备案；选“全球可用区（不含中国大陆）”不要求备案，但国内访问没有保障。
+
+**3. GitHub 定时任务不保证准点，也会被自动停用。**
+- 触发时间通常延迟几分钟，高峰期更久。数据是收盘后发布的，晚一点没关系。
+- 公开仓库 60 天没有“活动”，定时任务会被自动停掉，而且机器人账号的提交不算活动。工作流每次运行时都会调用一次“启用”来自我恢复。
+- GitHub 的服务器在海外，交易所和行情接口对海外 IP 是否限流，只能跑起来看。第一次运行后请看一眼日志。
+
+## 目录
+
+```
+wangwang-etf-tracker/
+├── .github/workflows/sync.yml   定时任务：盘中每小时、收盘后两次（最后一步可选发布到 EdgeOne Pages）
+├── edgeone.json                 EdgeOne Pages 的配置：输出目录、JSON 的缓存规则
+├── scripts/publish.mjs          同步 → 算数据集 → 写 dist/
+├── dist/                        小程序读的静态数据（dataset.json、meta.json）
+├── data/shares.json             份额缓存，要进仓库，定时任务靠它只补增量
+│   （data/kline.json 不进仓库：行情每次都重新拉，16 个请求）
+├── lib/                         取数、同步、计算，网页版和小程序版共用
+├── official/                    基金定期报告里抽出来的官方数据
+└── miniprogram/                 小程序项目（用开发者工具打开的就是这个目录）
+    ├── project.config.json      AppID 要改成你自己的
+    └── miniprogram/
+        ├── config.js            dataUrl 要填
+        ├── app.js / app.json / app.wxss
+        ├── pages/index/         首页：总览 / 份额 / 成本线 / 口径
+        └── utils/               数字格式化、画图（从网页版移植）
+```
+
+## 怎么部署、怎么测试
+
+分步计划（每一步谁做、哪些需要你登录、怎么验证）在 [docs/05-测试阶段部署方案.md](../docs/05-测试阶段部署方案.md)。下面只讲技术细节。
+
+## 用 EdgeOne Pages 托管（推荐）
+
+EdgeOne Pages（腾讯云，现在叫 EdgeOne Makers）是静态托管，国内能访问，绑定备案域名后可以直接配成小程序的合法域名。GitHub Actions 仍然负责定时和计算，只是多一步把 `dist/` 发布上去。
+
+**要做的事**
+
+1. 注册腾讯云，进入 EdgeOne Pages（Makers）控制台，生成 API Token。
+2. GitHub 仓库 → Settings → Secrets and variables → Actions → 新建仓库 secret `EDGEONE_API_TOKEN`。
+3. 工作流最后一步会在配置了这个 secret 时自动执行：
+   ```bash
+   npx -y edgeone makers deploy ./dist -n wangwang-etf-tracker -t <token>
+   ```
+   项目不存在会自动创建。想换项目名，在仓库的 Variables 里加 `EDGEONE_PROJECT`。
+4. 在 EdgeOne 控制台给这个项目绑定域名（加一条 CNAME，申请免费证书或托管证书）。域名要已备案。
+5. 把 `miniprogram/miniprogram/config.js` 里的 `dataUrl` 改成这个域名。
+6. 要发正式版：小程序后台 → 开发管理 → 开发设置 → 服务器域名 → request 合法域名，加上这个域名。
+
+**两种做法选一个就行**
+
+| | CLI 部署（上面的做法） | 控制台导入 Git 仓库 |
+|---|---|---|
+| 怎么触发 | 每次工作流跑完顺手部署 | 工作流提交 `dist/` 后，EdgeOne 检测到推送自动部署 |
+| 要配置什么 | 仓库里的一个 secret | EdgeOne 控制台里授权 GitHub、选仓库，根目录设为仓库根、输出目录设为 `dist`、构建命令留空 |
+| 缓存 | 实测响应头是 `max-age=0, must-revalidate`，每次部署立即生效，不用额外配置；部署目录里不要放 `edgeone.json`（会导致部署失败） | 仓库根目录的 `edgeone.json`（`outputDirectory: dist`，`*.json` 缓存 60 秒） |
+
+两种都只触发一次部署，不要同时开。
+
+**验证过的**（2026-11-30，用 CLI 的匿名部署）：`dist/` 能部署成功，从国内节点访问，`dataset.json` 与本机文件逐字节一致，响应头不缓存。默认域名从国内访问要用一个带 token、3 小时有效的预览链接，不带 token 返回 401，所以绑定自有域名这一步不能省。
+
+**没有验证过的**：登录后的正式项目部署（没有登录，也没有 API Token）、绑定域名、配置成小程序合法域名。
+
+## 能不能连 GitHub Actions 也省掉
+
+可以研究，但这次没有做。EdgeOne Makers 的配置文件支持定时任务（`edgeone.json` 的 `schedules`，按 cron 触发云函数，最多 10 个），加上它的 Node Functions 和 KV 存储，理论上能把“同步 + 计算 + 托管”全部放在 EdgeOne 上，GitHub 只用来存代码。没做的原因是云函数的运行时限制（执行时长、能不能访问交易所接口、KV 单值大小）在这里验证不了。现在的方案里 GitHub Actions 只负责算数据，每天的运行时间一两分钟，公开仓库免费。
+
+## 官方数据（基金年报、季报）怎么更新
+
+这是人工核对的输入，在仓库的 `official/` 目录里。新报告发布后（季报在季后 15 个工作日内，年报在次年 3 月 31 日前），在任意一台机器上：
+
+```bash
+python3 scripts/quarterly_constraints.py --year 2026 --out official/quarterly_constraints_2026.json
+python3 scripts/official_holders.py --period 2026年年度报告 --out official/holdings/official_holding_2026_annual.json
+git add official && git commit -m "official: 2026 年报" && git push
+```
+
+下一次定时运行（或手动运行一次）就会用上新数据。
+
+## 哪些验证过，哪些没有
+
+| 项 | 状态 |
+|---|---|
+| 发布脚本 | 本机运行通过：增量同步后写出的 `dist/dataset.json`，关键数字和网页版服务端一致 |
+| 页面逻辑 | 本机模拟运行通过（`node scripts/test-miniprogram-page.mjs`）：加载、四个视图、全部控件、图表触摸、下拉刷新、网络失败重试、数据没变时不重复下载 |
+| GitHub Actions 工作流 | **没验证**：没有在 GitHub 上跑过 |
+| 发布到 EdgeOne Pages 那一步 | **没验证**：没有 API Token；命令核对过官方 CLI 的帮助信息 |
+| EdgeOne 绑定域名、备案、配置合法域名 | **没验证**：规则来自官方文档 |
+| GitHub 的服务器能否访问交易所和行情接口 | **没验证** |
+| “保持定时任务启用”那一步 | **没验证**：用的是 GitHub 官方接口，但没有实际跑过 |
+| 页面显示效果 | **没验证**：没有在开发者工具里编译过 |
+| EdgeOne 域名在手机上能否访问 | **没验证**：取决于绑定的域名和可用区 |

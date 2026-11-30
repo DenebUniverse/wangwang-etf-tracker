@@ -1,0 +1,83 @@
+# 生成小程序用的数据：node scripts/publish.mjs → 部署 dist/ → 份额日期变了才提交回仓库。
+#
+# 时间是 UTC（北京时间减 8 小时）。GitHub 的定时触发不保证准点，通常延迟几分钟，高峰期更久。
+#
+# 两种运行的作用不同：
+#   盘中每小时   份额要等收盘后才发布，这些运行改变的只有价格：数据集末尾带一个“盘中价格点”，
+#                市值、浮盈亏、K 线、指数叠加跟着最新价走，份额类指标不变
+#   收盘后两次   交易所在当晚发布当日份额，这两次把当天的份额补上（近 5 日、信号日等才会变）
+# 份额日期没变的运行只部署、不提交，否则一天 9 次提交、每次 550 KB，仓库一年会长出一千多兆。
+name: sync
+
+on:
+  schedule:
+    - cron: '30 1-7 * * 1-5' # 北京时间 周一至周五 09:30 ~ 15:30 每小时，盘中价格（15:30 那次是收盘价）
+    - cron: '30 14 * * 1-5' # 北京时间 周一至周五 22:30，当晚发布的份额
+    - cron: '30 0 * * 2-6' # 北京时间 周二至周六 08:30，兜底前一晚没发布的数据
+  workflow_dispatch: # 也可以在 Actions 页面手动运行
+  push: # 改了取数、计算、官方数据或本工作流时，推上来就跑一次，尽早发现问题
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'scripts/publish.mjs'
+      - 'official/**'
+      - '.github/workflows/sync.yml'
+
+permissions:
+  contents: write # 提交 dist/ 和 data/shares.json
+  actions: write # 重新启用本工作流，见下面的说明
+
+# 同一时刻只跑一个，后来的排队而不是并发拉数据
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 可选：把 dist/ 发布到 EdgeOne Pages（国内能访问的静态托管）。在仓库的 Settings → Secrets 里
+    # 配置 EDGEONE_API_TOKEN（EdgeOne 控制台 → API Token）后，最后一步才会执行；没配置就跳过。
+    # 项目名可以用仓库变量 EDGEONE_PROJECT 改，默认 wangwang-etf-tracker。
+    env:
+      EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+      EDGEONE_PROJECT: ${{ vars.EDGEONE_PROJECT || 'wangwang-etf-tracker' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 同步交易所数据并生成 dist/
+        run: node scripts/publish.mjs
+
+      - name: 保持定时任务启用
+        # 公开仓库 60 天没有“活动”会被自动停掉定时任务，而且机器人账号的提交不算活动。
+        # 每次运行时调用一次“启用”，停掉了也能自己恢复。
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync.yml/enable"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 提交回仓库（只在份额日期变化时）
+        # 盘中的运行只部署到托管，不进仓库。比较 dist/meta.json 里的 asOf（份额截至日）和上一次提交的是否相同
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          asof=$(node -p "require('./dist/meta.json').asOf")
+          previous=$(git show HEAD:dist/meta.json 2>/dev/null | grep -o '"asOf":"[^"]*"' | cut -d'"' -f4)
+          if [ "$asof" = "$previous" ]; then
+            echo "份额日期没变（$asof），这是盘中价格更新，不提交"
+            exit 0
+          fi
+          git add dist data/shares.json
+          if git diff --cached --quiet; then
+            echo "没有需要提交的变化"
+            exit 0
+          fi
+          git commit -m "data: ${asof}"
+          git push
+
+      - name: 发布到 EdgeOne Pages（配置了 EDGEONE_API_TOKEN 才执行）
+        if: env.EDGEONE_API_TOKEN != ''
+        run: npx -y edgeone makers deploy ./dist -n "$EDGEONE_PROJECT" -t "$EDGEONE_API_TOKEN" --json
