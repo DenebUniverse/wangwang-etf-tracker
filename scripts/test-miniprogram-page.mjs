@@ -33,7 +33,7 @@ globalThis.wx = {
   // wx.request 的替身：按文件名返回 dist/ 里的内容；failNext 用来模拟一次网络失败
   request({ url, success, fail }) {
     calls.request.push(url.split('/').pop());
-    if (calls.failNext) { calls.failNext = false; return fail({ errMsg: 'request:fail mock' }); }
+    if (calls.failAlways || calls.failNext) { calls.failNext = false; return fail({ errMsg: calls.failAlways || 'request:fail mock' }); }
     const name = url.split('/').pop();
     success({ statusCode: 200, data: name === 'meta.json' ? meta : dataset });
   },
@@ -141,6 +141,13 @@ check(calls.request.filter((u) => u === 'dataset.json').length === 2, '数据没
 meta = { ...meta, syncedAt: 2 };
 await page.load();
 check(calls.request.filter((u) => u === 'dataset.json').length === 3, '数据更新后应重新下载');
+// 域名不在合法域名里（体验版最常见的失败）应提示“打开开发调试”，而不是一句原始报错；恢复后要能重新加载
+calls.failAlways = 'request:fail url not in domain list';
+await page.load();
+check(page.data.error && page.data.error.includes('开发调试'), `域名被拦时应提示打开开发调试：${page.data.error}`);
+calls.failAlways = null;
+await page.load();
+check(!page.data.error, `恢复后应能重新加载：${page.data.error}`);
 
 // ---------- 5. 检查视图模型 ----------
 for (const key of ['hero', 'off', 'pnl', 'tot', 'ov', 'sh', 'cost', 'method']) scan(page.data[key], key);

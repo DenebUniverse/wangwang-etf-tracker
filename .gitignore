@@ -8,3 +8,11 @@ node_modules/
 cli.zip
 # 外部参考资料的原样快照（从微信收到的别人写的方案），不推到公开仓库
 docs/reference/国家队*.md
+# 小程序代码上传密钥（mp 后台下载的 .key），绝不进仓库
+*.key
+# 小程序上传工具目录（miniprogram/tool）只进仓库这三个文件：
+# node_modules、预览二维码、miniprogram-ci 每次运行留下的临时目录都不进
+miniprogram/tool/*
+!miniprogram/tool/ci.mjs
+!miniprogram/tool/package.json
+!miniprogram/tool/package-lock.json

@@ -1,0 +1,8 @@
+{
+  "name": "wangwang-etf-tracker-ci",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "miniprogram-ci": "^2.1.14"
+  }
+}

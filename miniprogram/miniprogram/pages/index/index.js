@@ -162,7 +162,7 @@ Page({
       this.setData({ loading: false, syncing: false, statusText: `截至 ${md(D.asOf)}${t ? ` · ${t}` : ''}` });
       this.renderAll();
     } catch (err) {
-      this.setData({ loading: false, syncing: false, error: `加载失败：${err.message || err}` });
+      this.setData({ loading: false, syncing: false, error: `加载失败：${errorHint(err)}` });
     }
   },
   onRefresh() { this.load(true); },
@@ -446,6 +446,19 @@ function requestJson(url, retries = 1) {
     });
     attempt(retries);
   });
+}
+
+// 把加载失败翻译成能照着做的提示。最常见的一种：小程序默认只允许请求后台配过的合法域名（要备案），
+// 测试阶段的数据地址不在其中，要在手机上打开“开发调试”才会跳过这项检查
+function errorHint(err) {
+  const msg = String((err && err.message) || err || '');
+  if (/url not in domain list/i.test(msg)) {
+    return '数据地址不在小程序的合法域名里。请点右上角「···」→「开发调试」，打开后小程序会自动重启，然后再试。';
+  }
+  if (/timeout/i.test(msg)) return '连接数据地址超时。换一个网络（Wi-Fi 和流量互换）后再试。';
+  if (/^request:fail/i.test(msg)) return `连不上数据地址（${msg.replace(/^request:fail\s*/, '')}）。换一个网络后再试。`;
+  if (/^HTTP \d+/i.test(msg)) return `数据地址返回了 ${msg}。数据可能还没部署，或者 config.js 里的 dataUrl 不对。`;
+  return msg;
 }
 
 // 价格的时点：交易日盘中数据集末尾带着“盘中价格点”，要和份额截至日分开说
