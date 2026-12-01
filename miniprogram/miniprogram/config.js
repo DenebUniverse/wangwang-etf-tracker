@@ -19,6 +19,8 @@ const REPO = 'wangwang-etf-tracker';
 module.exports = {
   // 探 meta.json 时给排第一的地址的先发时间（毫秒）：它发布得最勤。它一失败，其余地址立刻发出
   metaHeadStartMs: 800,
+  // 第一个 meta.json 应答之后，再等这么久（毫秒）收齐其余地址的应答，然后选同步时间最新的那个地址下数据
+  metaGraceMs: 2000,
   dataUrls: [
     `https://${OWNER.toLowerCase()}.github.io/${REPO}`,
     `https://gcore.jsdelivr.net/gh/${OWNER}/${REPO}@main/dist`,

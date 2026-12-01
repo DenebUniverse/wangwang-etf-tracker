@@ -24,7 +24,7 @@ let meta = { asOf: dataset.asOf, syncedAt: '2026-11-30T13:26:54.181Z', etfs: dat
 
 // ---------- 假的运行环境 ----------
 const storage = {};
-const calls = { setData: 0, request: [], metaHosts: [], toasts: [], downloads: 0, aborted: 0, failNext: false };
+const calls = { setData: 0, request: [], metaHosts: [], datasetHosts: [], toasts: [], downloads: 0, aborted: 0, failNext: false };
 // 画布上下文的替身：measureText / createLinearGradient 要返回对象，其余方法都是空操作
 const ctx = new Proxy({}, {
   get: (t, k) => (k === 'measureText' ? () => ({ width: 30 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}),
@@ -34,11 +34,13 @@ globalThis.wx = {
   // wx.request 的替身：按文件名返回 dist/ 里的内容。可以模拟几种情况：
   //   failNext          下一次请求失败一次            failHost         某个地址整个连不上
   //   failDatasetHost   某个地址小文件通、大文件下不完   failAlways      所有请求都失败
-  //   delayHost        某个地址应答慢：{ host, ms }
+  //   delayHost        某个地址应答慢：{ host, ms }      metaByHost     某个地址上的 meta 是另一个版本：{ host: meta }
   request({ url, success, fail }) {
     const name = url.split('/').pop();
+    const host = url.split('/')[2];
     calls.request.push(name);
-    if (name === 'meta.json') calls.metaHosts.push(url.split('/')[2]); // 请求过哪个数据地址
+    if (name === 'meta.json') calls.metaHosts.push(host); // 请求过哪个数据地址
+    if (name === 'dataset.json') calls.datasetHosts.push(host); // 从哪个地址下的大文件
     const task = { aborted: false, abort() { this.aborted = true; calls.aborted++; } };
     const respond = () => {
       if (task.aborted) return; // 被取消的请求不再应答
@@ -46,7 +48,9 @@ globalThis.wx = {
       if (calls.failDatasetHost && name === 'dataset.json' && url.includes(calls.failDatasetHost)) return fail({ errMsg: 'request:fail timeout' });
       if (calls.failAlways || calls.failNext) { calls.failNext = false; return fail({ errMsg: calls.failAlways || 'request:fail mock' }); }
       if (name === 'dataset.json') calls.downloads++; // 只统计成功下完的
-      success({ statusCode: 200, data: name === 'meta.json' ? meta : dataset });
+      // metaByHost：让某个地址上的 meta 和别的不一样（模拟各地址版本不同步）
+      const body = name === 'meta.json' ? (calls.metaByHost && calls.metaByHost[host]) || meta : dataset;
+      success({ statusCode: 200, data: body });
     };
     const delay = calls.delayHost && url.includes(calls.delayHost.host) ? calls.delayHost.ms : 0;
     setTimeout(respond, delay); // 应答一律异步，和真机一样
@@ -160,57 +164,71 @@ page.onTouch({ type: 'touchend', currentTarget: { dataset: { chart: 'sh' } }, to
 // ---------- 4. 刷新、缓存和各种失败 ----------
 const cfg = require(path.join(MP, 'config.js'));
 cfg.metaHeadStartMs = 50; // 先发时间在测试里缩到 50 毫秒（真机 800）
+cfg.metaGraceMs = 30;    // 收齐其余应答的等待缩到 30 毫秒（真机 2000）
 const hostOf = (u) => u.split('/')[2];
 const downloads = () => calls.downloads; // 成功下完的数据集次数（失败的请求不算）
+const stale = '2026-11-30T02:39:53.000Z'; // 一个比所有 bump() 都旧的版本
+let ver = 0;
+const bump = () => { meta = { ...meta, syncedAt: new Date(Date.UTC(2026, 10, 30, 13, 26, 54, 200 + 100 * ++ver)).toISOString() }; };
 await page.load(true);
 for (let i = 0; i < 5; i++) await tick(); // 画布是异步重画的
 check(downloads() === 2, '下拉刷新应重新下载数据集');
 check(page.data.ov.legend && page.data.ov.legend.date === dataset.priceDate + (dataset.pending ? ' 盘中' : ''), `松手后图例应回到最新值：${page.data.ov.legend && page.data.ov.legend.date}`);
 check(page.data.hero.price && page.data.hero.price.indexOf(dataset.priceDate.slice(5)) >= 0, `首屏应显示价格时点：${page.data.hero.price}`);
-// 网络失败一次应自动换地址；数据没变时用本机缓存、不再下载
+// 网络失败一次不应让页面进入失败状态；数据没变时用本机缓存、不再下载
 await page.load();
 calls.failNext = true;
 await page.load();
 check(!page.data.error && !page.data.statusText.includes('刷新失败'), `一次失败不应让页面进入失败状态：${page.data.error} ${page.data.statusText}`);
 check(downloads() === 2, '数据没变时不应重新下载数据集');
-meta = { ...meta, syncedAt: 2 };
+bump();
 await page.load();
 check(downloads() === 3, '数据更新后应重新下载');
 
-// 小文件通、大文件下不完：应直接换下一个地址下大文件，并记住它
-storage.dataUrlOk = cfg.dataUrls[1];
-calls.failDatasetHost = hostOf(cfg.dataUrls[1]);
-meta = { ...meta, syncedAt: 3 };
+// 小文件通、大文件下不完：应直接换下一个地址下大文件
+calls.failDatasetHost = hostOf(cfg.dataUrls[0]);
+bump();
 await page.load();
 check(!page.data.error && downloads() === 4, `大文件下不完时应换地址：${page.data.error}（下载 ${downloads()} 次）`);
-check(storage.dataUrlOk === cfg.dataUrls[0], `应记住把大文件下完的地址：${storage.dataUrlOk}`);
+check(calls.datasetHosts.slice(-2).join(',') === cfg.dataUrls.slice(0, 2).map(hostOf).join(','), `大文件应先从排第一的地址下、下不完换下一个：${calls.datasetHosts.slice(-2).join(',')}`);
 calls.failDatasetHost = '';
 
-// 某个数据地址整个连不上时应自动换下一个，并记住走通的那个，下次先试它
-storage.dataUrlOk = cfg.dataUrls[0];
+// 排第一的地址整个连不上：其余的应接着发出
 const firstProbe = calls.metaHosts.length;
 calls.failHost = hostOf(cfg.dataUrls[0]);
-meta = { ...meta, syncedAt: 4 };
+bump();
 await page.load();
-check(!page.data.error, `第一个地址连不上时应换下一个：${page.data.error}`);
+check(!page.data.error, `排第一的地址连不上时应换下一个：${page.data.error}`);
 check(calls.metaHosts.slice(firstProbe).join(',') === cfg.dataUrls.map(hostOf).join(','), `排第一的地址失败时其余的应接着发出：${calls.metaHosts.slice(firstProbe).join(',')}`);
 check(downloads() === 5, '换到可用的地址后应下载数据集');
-check(storage.dataUrlOk === cfg.dataUrls[1], `应记住走通的地址：${storage.dataUrlOk}`);
 calls.failHost = '';
+const quietProbe = calls.metaHosts.length;
 await page.load();
-check(calls.metaHosts.slice(firstProbe + 4).join(',') === hostOf(cfg.dataUrls[1]), `下次只发记住的地址（它应答快，就不惊动其余的）：${calls.metaHosts.slice(firstProbe + 4).join(',')}`);
+check(calls.metaHosts.slice(quietProbe).join(',') === hostOf(cfg.dataUrls[0]), `排第一的地址应答快时就不惊动其余的：${calls.metaHosts.slice(quietProbe).join(',')}`);
 
-// 排第一的地址应答慢（超过先发时间）：其余的接着发出，谁先应答用谁；输掉的请求被取消
-const abortedBefore = calls.aborted;
-const beforeRace = calls.metaHosts.length;
-storage.dataUrlOk = cfg.dataUrls[0];
-calls.delayHost = { host: hostOf(cfg.dataUrls[0]), ms: 400 };
-meta = { ...meta, syncedAt: 5 };
+// 不能“谁先应答用谁”：旧版本答得快，也要等一等、选版本最新的那个地址（2026-12-01 真机上就停在旧版本上）
+cfg.metaGraceMs = 300;
+bump();
+calls.delayHost = { host: hostOf(cfg.dataUrls[0]), ms: 100 }; // 版本最新的地址答得慢
+// jsDelivr 的三个节点是同一个旧版本，而且答得快
+calls.metaByHost = Object.fromEntries(cfg.dataUrls.slice(1).map((u) => [hostOf(u), { ...meta, syncedAt: stale }]));
 await page.load();
-check(calls.metaHosts.slice(beforeRace).join(',') === cfg.dataUrls.map(hostOf).join(','), `先发超时后其余的应发出：${calls.metaHosts.slice(beforeRace).join(',')}`);
-check(!page.data.error && storage.dataUrlOk === cfg.dataUrls[1], `应改用先应答的地址：${page.data.error} ${storage.dataUrlOk}`);
-check(calls.aborted > abortedBefore, '其余同时发出的请求应被取消');
+check(!page.data.error && downloads() === 6, `旧版本先到也应更新：${page.data.error}（下载 ${downloads()} 次）`);
+check(calls.datasetHosts.at(-1) === hostOf(cfg.dataUrls[0]), `应从版本最新的地址下大文件：${calls.datasetHosts.at(-1)}`);
 calls.delayHost = '';
+calls.metaByHost = null;
+cfg.metaGraceMs = 30;
+
+// 所有地址上都只有旧版本（比手里缓存的旧）：不用旧的盖新的
+const keyBefore = storage.datasetCache.key;
+const freshStatus = page.data.statusText;
+calls.metaByHost = Object.fromEntries(cfg.dataUrls.map((u) => [hostOf(u), { ...meta, syncedAt: stale }]));
+dataset.syncedAt = stale;
+await page.load();
+check(!page.data.error && page.data.statusText === freshStatus, `各地址的版本都更旧时应继续显示缓存里较新的：${page.data.statusText}（原 ${freshStatus}）`);
+check(storage.datasetCache.key === keyBefore, '缓存不应被更旧的版本覆盖');
+delete dataset.syncedAt;
+calls.metaByHost = null;
 
 // 所有地址都连不上：手上已有数据时继续显示，只在状态行说明；下拉刷新时再弹一条提示
 calls.failAlways = 'request:fail timeout';

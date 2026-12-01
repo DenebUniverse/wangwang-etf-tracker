@@ -11,7 +11,6 @@ const RANGES = { '5d': '5天', '1m': '1月', '3m': '3月', '6m': '6月', '1y': '
 const WINDOWS = { d1: ['今日', 1], d5: ['5日', 5], d20: ['20日', 20], ytd: ['今年', 'ytd'] };
 const KIND = { anchor: '官方锚点', signal: '信号日', calibration: '校准' };
 const CACHE_KEY = 'datasetCache';
-const DATA_URL_KEY = 'dataUrlOk'; // 上次走通的数据地址，下次先试它
 const TABS = [['overview', '总览'], ['shares', '份额'], ['cost', '成本线'], ['method', '口径']];
 
 // 数据集不放进 data（有几百 KB），放在页面实例上
@@ -430,38 +429,27 @@ function formatTime(value) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// 读静态数据。先取很小的 meta.json 看数据日期，和本机缓存一致就不下载；不一致（或下拉刷新）再取 dataset.json。
+// 读静态数据。先取很小的 meta.json 看各地址上的数据新旧，和本机缓存一致就不下载；
+// 不一致（或下拉刷新）再从最新的那个地址取 dataset.json（压缩后约 160 KB），它下不了再按新旧顺序换下一个。
 //
-// 数据地址有多个候选（config.js）。国内到各条线路都是时通时断、快慢不定（2026-11-30 实测见 config.js）：
-//   meta.json 很小：几个地址一起发，谁先应答用谁。排第一的地址有 config.metaHeadStartMs 毫秒的先发权
-//     （它发布得最勤，数据最新；它一失败其余的立刻发出）；
-//   dataset.json（压缩后约 160 KB）：由排在最前的两个地址赛跑，都不行再逐个试其余的。
-// 小文件通了不代表大文件能下完，所以走通的地址分两步记，都是记在本机、下次排在最前。
+// 数据地址有多个候选（config.js）。国内到各条线路都是时通时断、快慢不定（2026-11-30 实测见 config.js），
+// 而且几个地址上的版本不一定同步：GitHub Pages 每次运行都发布，jsDelivr 只有提交过的版本。
+// 所以不能“谁先应答用谁”——旧版本答得快就会赢，而它和本机缓存是同一版，程序会以为没有更新
+//（2026-12-01 真机上就是这样停在旧版本上的）。做法：meta.json 四个地址一起拿，第一个应答之后再等
+// config.metaGraceMs 毫秒收齐其余的，选同步时间最新的那个。
 async function fetchMeta() {
-  const bases = orderedBases();
-  const { index, data: meta } = await raceJson(bases.map((base) => `${base}/meta.json`), 8000, config.metaHeadStartMs || 0);
-  if (!meta || !meta.asOf) throw new Error('数据地址没有返回有效内容，检查 miniprogram/config.js 的 dataUrls');
-  rememberBase(bases[index]);
-  return { meta, bases: [bases[index], ...bases.filter((_, i) => i !== index)] };
+  const answers = await gatherJson(config.dataUrls.map((base) => `${base}/meta.json`), 8000, config.metaHeadStartMs || 0, config.metaGraceMs || 0);
+  const good = answers.filter((item) => item.data && item.data.asOf).sort((x, y) => timeValue(y.data.syncedAt) - timeValue(x.data.syncedAt));
+  if (!good.length) throw new Error('数据地址没有返回有效内容，检查 miniprogram/config.js 的 dataUrls');
+  // 下载顺序：应答了的按新旧排（一样新的按快慢），没应答的排在最后兜底
+  const fresh = good.map((item) => config.dataUrls[item.index]);
+  return { meta: good[0].data, bases: [...fresh, ...config.dataUrls.filter((base) => fresh.indexOf(base) === -1)] };
 }
 
-// 候选地址的顺序：上次走通的排第一，其余按 config.js 里的顺序
-function orderedBases() {
-  let preferred = '';
-  try {
-    preferred = wx.getStorageSync(DATA_URL_KEY) || '';
-  } catch (err) {
-    // 读不到本机存储就按默认顺序
-  }
-  return [...config.dataUrls].sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0));
-}
-
-function rememberBase(base) {
-  try {
-    wx.setStorageSync(DATA_URL_KEY, base);
-  } catch (err) {
-    // 存不下就算了，下次按默认顺序
-  }
+// 同步时间 → 可比较的数字（meta.json 里是 ISO 字符串；时间戳也认）
+function timeValue(value) {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : Date.parse(value);
+  return Number.isNaN(n) ? 0 : n;
 }
 
 // 本机缓存的数据集。拉不到的时候靠它
@@ -492,14 +480,14 @@ function cacheStatus(state, syncedAt) {
 
 async function fetchDataset(force) {
   const { meta, bases } = await fetchMeta();
-  const cacheKey = `${meta.asOf}|${meta.syncedAt}`;
   const cached = force ? null : readCache();
-  if (cached && cached.key === cacheKey) return { dataset: cached.dataset, syncedAt: meta.syncedAt };
+  if (cached && cached.key === `${meta.asOf}|${meta.syncedAt}`) return { dataset: cached.dataset, syncedAt: meta.syncedAt };
   const save = (dataset, base) => {
     if (!dataset || !dataset.dates || !dataset.dates.length) throw new Error('数据集下载失败');
-    // 各地址上的版本不一定同步，按实际下到的这份标时间（同步时间写在数据集里；旧的数据集没有，就按 meta 的）
+    // 同步时间写在数据集里，按实际下到的这份标（旧的数据集没有，就按 meta 的）
     const syncedAt = dataset.syncedAt || meta.syncedAt;
-    rememberBase(base);
+    // 兜底地址上的版本可能比手里缓存的还旧：那就留着缓存的，不用旧的盖新的
+    if (cached && !force && timeValue(cached.syncedAt) > timeValue(syncedAt)) return { dataset: cached.dataset, syncedAt: cached.syncedAt };
     try {
       wx.setStorageSync(CACHE_KEY, { key: `${dataset.asOf}|${syncedAt}`, text: JSON.stringify(dataset) });
     } catch (err) {
@@ -507,22 +495,15 @@ async function fetchDataset(force) {
     }
     return { dataset, syncedAt };
   };
-  if (bases.length === 1) return save(await requestJson(`${bases[0]}/dataset.json`, 1), bases[0]);
-  try {
-    // 前两个地址赛跑；都不行再逐个试其余的
-    const { index, data } = await raceJson(bases.slice(0, 2).map((base) => `${base}/dataset.json`), 20000);
-    return save(data, bases[index]);
-  } catch (err) {
-    let lastErr = err;
-    for (const base of bases.slice(2)) {
-      try {
-        return save(await requestJson(`${base}/dataset.json`, 0), base);
-      } catch (err2) {
-        lastErr = err2;
-      }
+  let lastErr;
+  for (const base of bases) {
+    try {
+      return save(await requestJson(`${base}/dataset.json`, bases.length > 1 ? 0 : 1), base);
+    } catch (err) {
+      lastErr = err;
     }
-    throw lastErr;
   }
+  throw lastErr || new Error('数据集下载失败');
 }
 
 function requestJson(url, retries = 1, timeout = 20000) {
@@ -539,29 +520,42 @@ function requestJson(url, retries = 1, timeout = 20000) {
   });
 }
 
-// 同时向几个地址发同一个请求，谁先成功用谁（其余的取消），都失败才报错，报最后一个的错。
+// 同时向几个地址发同一个请求，把应答都收回来：全部应答了、或第一个成功之后再过 graceMs 毫秒，就结束（其余的取消）。
 // 第一个地址有 headStartMs 毫秒的先发权：其余的等这么久再发；但第一个一失败，其余的立刻发出。
-// 结果是 { index, data }：index 是赢的那个地址在 urls 里的下标
-function raceJson(urls, timeout, headStartMs = 0) {
+// 结果是 [{ index, data }]，按应答先后；一个都没成功才报错，报最后一个的错
+function gatherJson(urls, timeout, headStartMs, graceMs) {
   return new Promise((resolve, reject) => {
     const tasks = urls.map(() => null);
+    const answered = urls.map(() => false);
     let pending = urls.length;
     let lastErr;
+    let graceTimer = null;
+    let finished = false;
+    const ok = [];
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      tasks.forEach((t) => t && t.abort && t.abort());
+      if (ok.length) resolve(ok);
+      else reject(lastErr || new Error('请求失败'));
+    };
     const settle = (i, err, res) => {
-      if (pending === 0) return;
+      if (finished || answered[i]) return;
+      answered[i] = true;
+      pending--;
       if (err || !res || res.statusCode !== 200) {
         // 失败对象（{ errMsg }）统一包成带 message 的 Error，后面翻译提示时只看 message
         lastErr = err ? new Error(err.message || err.errMsg || '请求失败') : new Error(`HTTP ${res && res.statusCode}`);
-        if (--pending === 0) reject(lastErr);
-        else if (i === 0) releaseOthers();
-        return;
+        if (i === 0) releaseOthers();
+      } else {
+        ok.push({ index: i, data: res.data });
+        if (!graceTimer) graceTimer = setTimeout(finish, graceMs); // 第一个成功的到了，再给其余的 graceMs 毫秒
       }
-      pending = 0;
-      tasks.forEach((t) => t && t.abort && t.abort());
-      resolve({ index: i, data: res.data });
+      if (pending === 0) finish();
     };
     const send = (i) => {
-      if (pending === 0 || tasks[i]) return;
+      if (finished || answered[i] || tasks[i]) return;
       tasks[i] = wx.request({
         url: urls[i], method: 'GET', timeout, dataType: 'json',
         success: (res) => settle(i, null, res),
