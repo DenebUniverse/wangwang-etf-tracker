@@ -125,4 +125,27 @@ jobs:
         with:
           path: dist
 
-      - uses: actions/deploy-pages@v4
+      # deploy-pages 偶尔查不到几秒前刚上传的产物（GitHub 这边的接口抖动；2026-12-01 下午 8 次运行里出了 2 次），
+      # 所以最多试三次，间隔递增
+      - name: 发布到 GitHub Pages（第 1 次）
+        id: deploy1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: 等 10 秒
+        if: steps.deploy1.outcome == 'failure'
+        run: sleep 10
+
+      - name: 发布到 GitHub Pages（第 2 次）
+        id: deploy2
+        continue-on-error: true
+        if: steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      - name: 等 30 秒
+        if: steps.deploy2.outcome == 'failure'
+        run: sleep 30
+
+      - name: 发布到 GitHub Pages（第 3 次）
+        if: steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v4
